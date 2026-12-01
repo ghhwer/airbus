@@ -13,6 +13,9 @@ use tungstenite::accept;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
+type HttpHeader = (String, String);
+type ParsedHttpRequest = (String, String, Vec<HttpHeader>);
+
 /// Bytes already read + remaining stream, so tungstenite can finish a WS handshake.
 struct PrefixedStream {
     prefix: Cursor<Vec<u8>>,
@@ -186,9 +189,7 @@ fn read_until_headers(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
     ))
 }
 
-fn parse_request_line_and_headers(
-    header_bytes: &[u8],
-) -> io::Result<(String, String, Vec<(String, String)>)> {
+fn parse_request_line_and_headers(header_bytes: &[u8]) -> io::Result<ParsedHttpRequest> {
     let text = String::from_utf8_lossy(header_bytes);
     let mut lines = text.split("\r\n");
     let request_line = lines.next().unwrap_or("");
