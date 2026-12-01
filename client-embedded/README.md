@@ -8,8 +8,8 @@ daemon-side only — this package does not ship schema catalogs.
 |--|----------------------|-------------------------|
 | JSON | pydantic typed payloads | ArduinoJson typed payloads (`payloads.h`) |
 | Role | Full client (publish + listen) | Full typed method surface |
-| Transport | TCP sockets | `WiFiClient` / lwIP |
-| Events | background thread listener | `poll()` in `loop()` |
+| Transport | HTTP `POST /rpc` + WebSocket `/ws` | Same (plain `http`/`ws`; TLS at Ingress) |
+| Events | WebSocket push (`session_id`) | `listener.poll()` in `loop()` |
 | Errors | exceptions | `bool` + `String& err` |
 | Ship | PyPI `airbus-client` | `airbus-client-arduino-esp32-v*.zip` |
 
@@ -18,7 +18,7 @@ daemon-side only — this package does not ship schema catalogs.
 ```ini
 ; platformio.ini
 lib_deps =
-  https://github.com/ghhwer/airbus/releases/download/v0.2.0/airbus-client-arduino-esp32-v0.2.0.zip
+  https://github.com/ghhwer/airbus/releases/download/v0.3.0/airbus-client-arduino-esp32-v0.3.0.zip
 ```
 
 Dependency: [ArduinoJson](https://arduinojson.org/) v7 (declared in `library.json`).
@@ -35,7 +35,8 @@ make generate   # → client-embedded/include/airbus/payloads.h
 #include <airbus/embedded_rpc.h>
 #include <airbus/embedded_listener.h>
 
-airbus::EmbeddedRpcClient rpc("airbus.example", 9097);
+airbus::EmbeddedRpcClient rpc;
+rpc.set_http_endpoint("192.168.1.10", 9098);  // POST /rpc
 String err;
 rpc.ping(err);
 
@@ -47,16 +48,14 @@ airbus::CreateQueueResult created;
 rpc.create_queue(create, created, err);
 
 airbus::EmbeddedEventListener listener;
-listener.begin(19097);
 listener.set_on_event([](const airbus::ListenerEventParams& p, void*) {
   // handle p.id / p.event; ack is sent after this callback returns
 }, nullptr);
+listener.connect("192.168.1.10", 9098, "/ws");  // hello → session_id
 
 airbus::AttachListenerParams attach;
 attach.queue = "jobs";
-attach.port = 19097;
-attach.has_host = true;
-attach.host = WiFi.localIP().toString();
+attach.session_id = listener.session_id();
 airbus::AttachListenerResult attached;
 rpc.attach_listener(attach, attached, err);
 
@@ -71,13 +70,12 @@ See `examples/esp32_listener/` for a minimal sketch (includes `post_event`), and
 ## Design notes
 
 1. **No schema validation on device** — trust the daemon; types come from codegen.
-2. **Poll, don't thread** — raw lwIP listen socket + `poll()` avoids conflicts with
-   AsyncTCP / `WiFiServer` stacks.
+2. **Poll, don't thread** — WebSocket client + `poll()` avoids fighting AsyncTCP stacks.
 3. **Ack after callback** — reply `{status:"ok"}` once the app callback returns.
-4. **Framing** — request: JSON + optional `\n` + half-close; dial-back body: JSON
-   until `\n` or EOF.
-5. **Health** — periodically call `listener_is_active` and re-`attach` if missing /
-   `active:false`.
+4. **HTTP + WS** — prefer `:9098` (`/rpc` + `/ws`). Legacy TCP `:9097` via `set_endpoint`
+   is RPC-only (no push). Plain `ws://`/`http://` only; terminate TLS at Ingress.
+5. **Health** — periodically call `listener_is_active` and re-open `/ws` + `attach` if
+   missing / `active:false`.
 
 ## Limitations (v1)
 
@@ -86,6 +84,7 @@ See `examples/esp32_listener/` for a minimal sketch (includes `post_event`), and
   in sync with `schema/`.
 - ArduinoJson still heap-allocates `JsonDocument` / `String` — dropping nlohmann +
   embedded schema blobs is what fixed ESP32 OOM, not a zero-heap design.
+- **No native TLS** on the MCU client (`https`/`wss`); put TLS at the proxy.
 
 ## Method surface
 

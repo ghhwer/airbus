@@ -1,5 +1,5 @@
 /**
- * Minimal Airbus ESP32 listener sketch.
+ * Minimal Airbus ESP32 listener sketch (HTTP /rpc + WebSocket /ws).
  *
  * Fill WIFI_SSID / WIFI_PASS / AIRBUS_HOST, then call listener.poll() from loop().
  * For PlatformIO, point lib_deps at airbus-client-arduino-esp32-v*.zip.
@@ -19,10 +19,7 @@
 #define AIRBUS_HOST "192.168.1.10"
 #endif
 #ifndef AIRBUS_PORT
-#define AIRBUS_PORT 9097
-#endif
-#ifndef LISTEN_PORT
-#define LISTEN_PORT 19097
+#define AIRBUS_PORT 9098
 #endif
 #ifndef QUEUE_NAME
 #define QUEUE_NAME "esp32_jobs"
@@ -40,7 +37,22 @@ static void on_event(const airbus::ListenerEventParams &params, void * /*user*/)
   Serial.println();
 }
 
+static bool ensure_ws(String &err) {
+  if (listener.connected() && listener.session_id().length() > 0) {
+    return true;
+  }
+  if (!listener.connect(AIRBUS_HOST, AIRBUS_PORT, "/ws")) {
+    err = "ws_connect_failed";
+    return false;
+  }
+  return true;
+}
+
 static bool ensure_attached(String &err) {
+  if (!ensure_ws(err)) {
+    return false;
+  }
+
   if (listener_id.length() > 0) {
     bool active = false;
     if (rpc.listener_is_active(QUEUE_NAME, listener_id.c_str(), active, err) &&
@@ -63,9 +75,7 @@ static bool ensure_attached(String &err) {
 
   airbus::AttachListenerParams attach;
   attach.queue = QUEUE_NAME;
-  attach.port = LISTEN_PORT;
-  attach.has_host = true;
-  attach.host = WiFi.localIP().toString();
+  attach.session_id = listener.session_id();
   attach.has_max_retries = true;
   attach.max_retries = 3;
   attach.has_exhaustion_timeout_ms = true;
@@ -86,12 +96,8 @@ void setup() {
     delay(200);
   }
 
-  rpc.set_endpoint(AIRBUS_HOST, AIRBUS_PORT);
+  rpc.set_http_endpoint(AIRBUS_HOST, AIRBUS_PORT);
   listener.set_on_event(on_event);
-  if (!listener.begin(LISTEN_PORT)) {
-    Serial.println("listen begin failed");
-    return;
-  }
 
   String err;
   if (!rpc.ping(err)) {
@@ -112,7 +118,8 @@ void setup() {
   if (!ensure_attached(err)) {
     Serial.printf("attach failed: %s\n", err.c_str());
   } else {
-    Serial.printf("attached listener_id=%s\n", listener_id.c_str());
+    Serial.printf("attached listener_id=%s session=%s\n", listener_id.c_str(),
+                  listener.session_id().c_str());
   }
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "airbus-client-arduino-esp32",
   "version": "0.0.0",
-  "description": "Airbus JSON-RPC event bus client for Arduino ESP32 (typed ArduinoJson payloads, poll-loop listener). Daemon validates schemas; this package does not ship schema catalogs.",
+  "description": "Airbus JSON-RPC event bus client for Arduino ESP32 (HTTP /rpc + WebSocket /ws, typed ArduinoJson payloads, poll-loop listener). Daemon validates schemas; this package does not ship schema catalogs.",
   "keywords": ["airbus", "json-rpc", "esp32", "embedded", "arduino"],
   "repository": {
     "type": "git",

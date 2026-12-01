@@ -8,24 +8,32 @@ namespace airbus {
 
 EmbeddedRpcClient::EmbeddedRpcClient(const char *host, uint16_t port,
                                      uint32_t timeout_ms)
-    : host_(host ? host : ""), port_(port), timeout_ms_(timeout_ms) {}
+    : host_(host ? host : ""),
+      port_(port),
+      http_mode_(true),
+      timeout_ms_(timeout_ms) {}
 
 void EmbeddedRpcClient::set_endpoint(const char *host, uint16_t port) {
   host_ = host ? host : "";
   port_ = port;
+  http_mode_ = false;
+  http_path_ = "/rpc";
+}
+
+void EmbeddedRpcClient::set_http_endpoint(const char *host, uint16_t port,
+                                          const char *path) {
+  host_ = host ? host : "";
+  port_ = port;
+  http_mode_ = true;
+  http_path_ = (path && path[0]) ? path : "/rpc";
 }
 
 void EmbeddedRpcClient::set_timeout_ms(uint32_t timeout_ms) {
   timeout_ms_ = timeout_ms;
 }
 
-bool EmbeddedRpcClient::call(const char *method, JsonDocument *params,
-                             JsonDocument &result, String &err) {
-  if (host_.length() == 0 || method == nullptr) {
-    err = "bad_args";
-    return false;
-  }
-
+bool EmbeddedRpcClient::call_tcp_(const String &body, JsonDocument &result,
+                                  String &err) {
   WiFiClient client;
   client.setTimeout(timeout_ms_ / 1000);
   if (!client.connect(host_.c_str(), port_)) {
@@ -33,17 +41,6 @@ bool EmbeddedRpcClient::call(const char *method, JsonDocument *params,
     return false;
   }
 
-  JsonDocument req;
-  req["jsonrpc"] = "2.0";
-  req["id"] = next_id_++;
-  req["method"] = method;
-  if (params != nullptr) {
-    req["params"] = *params;
-  }
-
-  String body;
-  serializeJson(req, body);
-  body += '\n';
   if (client.print(body) != (int)body.length()) {
     client.stop();
     err = "send_failed";
@@ -97,6 +94,108 @@ got_line:
   result.clear();
   result.set(doc["result"]);
   return true;
+}
+
+bool EmbeddedRpcClient::call_http_(const String &body, JsonDocument &result,
+                                   String &err) {
+  WiFiClient client;
+  client.setTimeout(timeout_ms_ / 1000);
+  if (!client.connect(host_.c_str(), port_)) {
+    err = "connect_failed";
+    return false;
+  }
+
+  String req;
+  req.reserve(body.length() + 160);
+  req += "POST ";
+  req += http_path_;
+  req += " HTTP/1.1\r\nHost: ";
+  req += host_;
+  req += ':';
+  req += String(port_);
+  req += "\r\nContent-Type: application/json\r\nContent-Length: ";
+  req += String(body.length());
+  req += "\r\nConnection: close\r\n\r\n";
+  req += body;
+
+  if (client.print(req) != (int)req.length()) {
+    client.stop();
+    err = "send_failed";
+    return false;
+  }
+
+  String raw;
+  raw.reserve(512);
+  const uint32_t start = millis();
+  while (millis() - start < timeout_ms_) {
+    while (client.available()) {
+      raw += (char)client.read();
+      if (raw.length() > 8192) {
+        client.stop();
+        err = "resp_too_large";
+        return false;
+      }
+    }
+    if (!client.connected() && !client.available()) {
+      break;
+    }
+    delay(1);
+  }
+  client.stop();
+
+  const int split = raw.indexOf("\r\n\r\n");
+  if (split < 0) {
+    err = "bad_http";
+    return false;
+  }
+  const String status_line = raw.substring(0, raw.indexOf("\r\n"));
+  if (status_line.indexOf("200") < 0) {
+    err = "http_status";
+    return false;
+  }
+  String resp = raw.substring(split + 4);
+  resp.trim();
+  if (resp.length() == 0) {
+    err = "empty_response";
+    return false;
+  }
+
+  JsonDocument doc;
+  if (deserializeJson(doc, resp)) {
+    err = "bad_json";
+    return false;
+  }
+  if (doc["error"].is<JsonObject>()) {
+    err = doc["error"]["message"] | "rpc_error";
+    return false;
+  }
+  result.clear();
+  result.set(doc["result"]);
+  return true;
+}
+
+bool EmbeddedRpcClient::call(const char *method, JsonDocument *params,
+                             JsonDocument &result, String &err) {
+  if (host_.length() == 0 || method == nullptr) {
+    err = "bad_args";
+    return false;
+  }
+
+  JsonDocument req;
+  req["jsonrpc"] = "2.0";
+  req["id"] = next_id_++;
+  req["method"] = method;
+  if (params != nullptr) {
+    req["params"] = *params;
+  }
+
+  String body;
+  serializeJson(req, body);
+  if (!http_mode_) {
+    body += '\n';
+    return call_tcp_(body, result, err);
+  }
+  return call_http_(body, result, err);
 }
 
 template <typename Params, typename Result>

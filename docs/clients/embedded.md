@@ -4,12 +4,12 @@ Poll-loop Airbus client with **generated typed payloads** (ArduinoJson). Wire pr
 matches the daemon OpenRPC catalog. Runtime JSON Schema validation stays on the daemon —
 this package does not ship schema catalogs.
 
-|           | Python / Rust                         | Embedded                             |
-| --------- | ------------------------------------- | ------------------------------------ |
-| Transport | HTTP `POST /rpc` + WebSocket `/ws`    | TCP `WiFiClient` / lwIP (RPC only)   |
-| Events    | WebSocket push (`session_id`)         | **Not yet** — see limitations below  |
-| Errors    | exceptions / `Result`                 | `bool` + `String& err`               |
-| Ship      | PyPI / crates.io                      | `airbus-client-arduino-esp32-v*.zip` |
+|           | Python / Rust                      | Embedded                                      |
+| --------- | ---------------------------------- | --------------------------------------------- |
+| Transport | HTTP `POST /rpc` + WebSocket `/ws` | Same over `WiFiClient` (plain `http` / `ws`)  |
+| Events    | WebSocket push (`session_id`)      | `listener.poll()` in `loop()`                 |
+| Errors    | exceptions / `Result`              | `bool` + `String& err`                        |
+| Ship      | PyPI / crates.io                   | `airbus-client-arduino-esp32-v*.zip`          |
 
 
 ## Install from a GitHub Release
@@ -32,25 +32,24 @@ make generate   # → client-embedded/include/airbus/payloads.h
 
 ## Connect and ping
 
-TCP JSON-RPC against the daemon's **legacy** `:9097` port (or an HTTP reverse proxy that
-forwards raw TCP). Prefer lab / LAN; Ingress half-close framing is not Ingress-safe.
+Prefer HTTP `:9098` (`POST /rpc`) — same port as WebSocket push. Legacy TCP `:9097`
+remains for lab RPC only.
 
 ```cpp
 #include <airbus/embedded_rpc.h>
 
-airbus::EmbeddedRpcClient rpc("192.168.1.10", 9097);
+airbus::EmbeddedRpcClient rpc;
+rpc.set_http_endpoint("192.168.1.10", 9098);
 String err;
 if (!rpc.ping(err)) {
   // err holds the failure message
 }
 ```
 
-Or:
+TCP lab endpoint:
 
 ```cpp
-airbus::EmbeddedRpcClient rpc;
 rpc.set_endpoint("192.168.1.10", 9097);
-rpc.set_timeout_ms(8000);
 ```
 
 ## Create a queue and publish
@@ -78,16 +77,64 @@ rpc.post_event(post, posted, err);
 Optional fields use `has_*` flags (ArduinoJson codegen). Queue mode rules:
 [Queues & Dispatch](../queues-and-dispatch.md).
 
-## Attach / push — status in 0.3.0
+## Attach a push listener (WebSocket)
 
-`attach_listener` now takes a WebSocket **`session_id`** (not host/port). Python and Rust
-SDKs open `GET /ws` for you. The embedded package still ships TCP RPC helpers and
-generated `AttachListenerParams.session_id`, but **does not yet implement a WebSocket
-client** for MCU push.
+Open `GET /ws`, read `session_id`, then `attach_listener`. Call `poll()` every loop
+iteration:
 
-Until that lands: use the MCU as a **publisher** (create/post/list/peek over TCP), and
-attach listeners from Python/Rust (or another WS-capable peer). Dial-back
-`EmbeddedEventListener` + host/port attach is obsolete against a 0.3.0 daemon.
+```cpp
+#include <WiFi.h>
+#include <airbus/embedded_listener.h>
+
+airbus::EmbeddedEventListener listener;
+
+void on_event(const airbus::ListenerEventParams &params, void * /*user*/) {
+  // params.id / params.queue / params.event (JsonObject)
+  // ack is sent after this callback returns
+}
+
+void setup() {
+  // ... WiFi.begin ...
+  rpc.set_http_endpoint("192.168.1.10", 9098);
+  listener.set_on_event(on_event);
+  if (!listener.connect("192.168.1.10", 9098, "/ws")) {
+    // handle connect failure
+  }
+
+  airbus::AttachListenerParams attach;
+  attach.queue = "esp32_jobs";
+  attach.session_id = listener.session_id();
+  attach.has_max_retries = true;
+  attach.max_retries = 3;
+  attach.has_exhaustion_timeout_ms = true;
+  attach.exhaustion_timeout_ms = 30000;
+  airbus::AttachListenerResult attached;
+  rpc.attach_listener(attach, attached, err);
+  // keep attached.listener_id for health checks
+}
+
+void loop() {
+  listener.poll();
+}
+```
+
+### Health / re-attach
+
+WiFi drops and daemon restarts are common on MCUs. Periodically verify the listener is
+still registered; reopen `/ws` and re-attach with the new `session_id` when needed:
+
+```cpp
+bool active = false;
+if (!rpc.listener_is_active("esp32_jobs", listener_id.c_str(), active, err) || !active) {
+  // listener.connect(...) + create_queue (idempotent) + attach_listener again
+}
+```
+
+See `client-embedded/examples/esp32_listener/` for a full sketch that creates a fifo
+`single_node` queue, posts once, attaches over WebSocket, and re-attaches every 15s.
+
+Kubernetes / Ingress: expose the HTTP port only; terminate TLS so peers use `https` /
+`wss`. This MCU client speaks plain `http`/`ws` to the daemon (or to a local sidecar).
 
 ## Method surface
 
@@ -99,7 +146,8 @@ plus `listener_is_active`. Raw escape hatch: `call(method, params, result, err)`
 
 1. **No schema validation on device** — trust the daemon; field names come from codegen.
 2. **Poll, don't thread** — avoids fighting AsyncTCP / `WiFiServer` stacks.
-3. **No WebSocket push yet** — MCU attach against 0.3.0 needs a future WS client.
-4. **Framing (TCP RPC)** — request: JSON + optional `\n` + half-close; response until EOF.
+3. **Ack after callback** — reply `{status:"ok"}` once the app callback returns.
+4. **No native TLS** — plain `http`/`ws` only; Ingress terminates `https`/`wss`.
+5. **Framing** — HTTP POST body for RPC; WebSocket text frames for `on_event` + ack.
 
 Package README: [`client-embedded/README.md`](../../client-embedded/README.md).

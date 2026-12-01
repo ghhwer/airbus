@@ -9,7 +9,7 @@ read `[../../CONTRIBUTING.md](../../CONTRIBUTING.md)`.
 Airbus is a **lightweight in-process-memory event bus** exposed as JSON-RPC 2.0
 over HTTP (`POST /rpc`) with WebSocket push (`GET /ws`), plus legacy TCP for lab
 RPC. One binary/container, schema-backed methods, clients for Python / async Rust /
-ESP32 (MCU push WS still pending).
+ESP32.
 
 
 | Need                                                        | Prefer Airbus?        | Prefer something else          |
