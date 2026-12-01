@@ -96,7 +96,7 @@ void setup() {
     delay(200);
   }
 
-  rpc.set_http_endpoint(AIRBUS_HOST, AIRBUS_PORT);
+  rpc.set_endpoint(AIRBUS_HOST, AIRBUS_PORT);
   listener.set_on_event(on_event);
 
   String err;

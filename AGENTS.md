@@ -27,8 +27,7 @@ This is not the adopter brief.
 
 ## What this project is (contributor view)
 
-- One Rust daemon (`src/`): JSON-RPC 2.0 over HTTP (`POST /rpc` + `GET /ws` on `:9098`);
-  legacy TCP (`:9097`) for lab RPC.
+- One Rust daemon (`src/`): JSON-RPC 2.0 over HTTP (`POST /rpc` + `GET /ws` on `:9098`).
 - Contracts live in **`schema/`** (OpenRPC + JSON Schema). Typed payloads are **generated**, not authored by hand.
 - Language clients are separate trees: `client-py/`, `client-rs/`, `client-embedded/`.
 - State is **in-memory**; do not design or document durability/clustering that the code does not provide.
@@ -55,7 +54,7 @@ Details and publish paths: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 | Treating client READMEs as daemon internals | Client docs describe **calling** the service; daemon design is `docs/architecture.md` + `src/`. |
 | Editing `payloads.*` to “fix a type” | Fix the **schema**, regenerate. |
 | Assuming Kafka / Rabbit / Redis semantics | Airbus is a small in-memory bus; queue modes are `broadcast` / `fifo` (+ strategies) / `full-duplex` — see `docs/queues-and-dispatch.md`. |
-| Treating TCP `:9097` as the production path | Primary path is HTTP `:9098` (`/rpc` + `/ws`); TCP is legacy lab-only. |
+| Assuming a separate TCP RPC port | There is only HTTP `:9098` (`/rpc` + `/ws`). |
 | Confusing `docs/overview.md` product framing with implementation TODOs | Overview is positioning; implementation truth is schema + `src/` + architecture/protocol docs. |
 | Pointing end users at CONTRIBUTING or AGENTS.md | Adopters get README → `docs/clients/` or `docs/agents/`. |
 

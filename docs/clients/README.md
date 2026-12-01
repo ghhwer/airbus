@@ -1,9 +1,8 @@
 # Airbus clients
 
-Language SDKs for the Airbus JSON-RPC event bus. Prefer HTTP `POST /rpc` + WebSocket
-`GET /ws` on `:9098`. Legacy TCP `:9097` remains for lab RPC only (no push). The daemon is
-distributed separately — install a client, point it at a running Airbus, then publish and
-listen.
+Language SDKs for the Airbus JSON-RPC event bus over HTTP `POST /rpc` + WebSocket
+`GET /ws` on `:9098`. The daemon is distributed separately — install a client, point it at
+a running Airbus, then publish and listen.
 
 
 | Client             | Package                     | Docs                       |
@@ -15,7 +14,7 @@ listen.
 
 ## Shared concepts
 
-- **Endpoint**: `AIRBUS_URL=http(s)://host[:port]` (primary), or legacy `host:port` TCP.
+- **Endpoint**: `AIRBUS_URL=http(s)://host[:port]` (default `http://127.0.0.1:9098`).
 - **Queue handle**: thin `Queue` / typed RPC wrappers for create, post, attach, readiness.
 - **Raw RPC**: typed `*Params` / `*Result` (or ArduinoJson structs) for every OpenRPC method.
 - **Push delivery**: clients open `GET /ws`, receive a `session_id`, then `attach_listener`;
@@ -27,9 +26,8 @@ Framing / codegen: [Protocol](../protocol.md). Methods & payloads: [`schema/open
 ## Run the daemon first
 
 ```bash
-docker run --rm -p 9097:9097 -p 9098:9098 ghcr.io/ghhwer/airbus:latest
-# Prefer AIRBUS_URL=http://127.0.0.1:9098 — UI + /rpc + /ws
-# Legacy TCP JSON-RPC still on :9097 (lab only)
+docker run --rm -p 9098:9098 ghcr.io/ghhwer/airbus:latest
+# AIRBUS_URL=http://127.0.0.1:9098 — UI + /rpc + /ws
 ```
 
 Kubernetes / Ingress: expose the HTTP port only; terminate TLS so clients use `https` /

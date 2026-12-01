@@ -1,54 +1,33 @@
-//! Resolve the Airbus endpoint from the environment.
+//! Resolve the Airbus HTTP endpoint from the environment.
 //!
-//! Precedence: `AIRBUS_URL`, else `AIRBUS_HOST` / `AIRBUS_PORT`.
-//!
-//! `AIRBUS_URL` may be `http://host:9098` / `https://host` (preferred) or legacy `host:port`.
+//! Precedence: `AIRBUS_URL` (`http(s)://host[:port]`), else
+//! `AIRBUS_HOST` / `AIRBUS_PORT` as `http://host:port`, else
+//! `http://127.0.0.1:9098`.
 
 use std::env;
 use url::Url;
 
 const DEFAULT_HOST: &str = "127.0.0.1";
-const DEFAULT_TCP_PORT: u16 = 9097;
+const DEFAULT_HTTP_PORT: u16 = 9098;
 
-/// Parse `host:port` into a host/port pair.
-pub fn parse_endpoint(url: &str) -> Result<(String, u16), String> {
-    let (host, port_s) = url.rsplit_once(':').ok_or_else(|| {
-        format!("Airbus endpoint must be host:port (got {url:?}); example: 127.0.0.1:9097")
-    })?;
-    if host.is_empty() {
-        return Err(format!(
-            "Airbus endpoint must be host:port (got {url:?}); example: 127.0.0.1:9097"
-        ));
-    }
-    let port: u16 = port_s.parse().map_err(|_| {
-        format!("Airbus endpoint must be host:port (got {url:?}); example: 127.0.0.1:9097")
-    })?;
-    Ok((host.to_string(), port))
-}
-
-pub fn airbus_http_base() -> Option<String> {
-    let url = env::var("AIRBUS_URL").ok()?;
-    let url = url.trim();
-    if url.starts_with("http://") || url.starts_with("https://") {
-        Some(normalize_http_base(url).ok()?)
-    } else {
-        None
-    }
-}
-
-pub fn airbus_endpoint() -> Result<(String, u16), String> {
+pub fn airbus_http_base() -> Result<String, String> {
     if let Ok(url) = env::var("AIRBUS_URL") {
         let url = url.trim();
-        if !url.is_empty() && !url.starts_with("http://") && !url.starts_with("https://") {
-            return parse_endpoint(url);
+        if !url.is_empty() {
+            if !url.starts_with("http://") && !url.starts_with("https://") {
+                return Err(format!(
+                    "AIRBUS_URL must be http(s)://… (got {url:?}); example: http://127.0.0.1:9098"
+                ));
+            }
+            return normalize_http_base(url);
         }
     }
     let host = env::var("AIRBUS_HOST").unwrap_or_else(|_| DEFAULT_HOST.to_string());
     let port = env::var("AIRBUS_PORT")
         .ok()
         .and_then(|p| p.parse().ok())
-        .unwrap_or(DEFAULT_TCP_PORT);
-    Ok((host, port))
+        .unwrap_or(DEFAULT_HTTP_PORT);
+    Ok(format!("http://{host}:{port}"))
 }
 
 pub fn normalize_http_base(url: &str) -> Result<String, String> {

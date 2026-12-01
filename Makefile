@@ -2,7 +2,6 @@ CLIENT_DIR := client-py
 TARGET_DIR := out
 TARGET := $(TARGET_DIR)/airbus
 SCHEMA_DIR := schema/payloads
-LISTEN ?= 0.0.0.0:9097
 HTTP_URL ?= 0.0.0.0:9098
 RESOURCES ?= $(CURDIR)/resources/ui
 
@@ -15,12 +14,12 @@ all: build
 help:
 	@echo "Airbus targets:"
 	@echo "  make build                 cargo build --release → out/airbus"
-	@echo "  make run                   TCP + HTTP debug UI"
+	@echo "  make run                   HTTP UI + /rpc + /ws"
 	@echo "  make setup                 uv sync (workspace + client-py)"
 	@echo "  make test                  protocol checks + unit + py/rs integration"
 	@echo "  make generate              regenerate Rust/Python/embedded payloads from schema"
 	@echo "  make docker                build container image airbus:local"
-	@echo "  make docker-run            run container (9097 TCP, 9098 HTTP)"
+	@echo "  make docker-run            run container (9098 HTTP/WS)"
 	@echo "  make publish-client        build+publish airbus-client wheel (needs UV_PUBLISH_*)"
 	@echo "  make publish-client-rs     cargo publish -p airbus-client (crates.io)"
 	@echo "  make pack-client-embedded  zip Arduino/ESP32 PIO release asset → dist/"
@@ -37,7 +36,7 @@ build:
 	fi
 
 run: build
-	./$(TARGET) --listen $(LISTEN) --http $(HTTP_URL) --resources $(RESOURCES)
+	./$(TARGET) --http $(HTTP_URL) --resources $(RESOURCES)
 
 setup:
 	uv sync --all-packages
@@ -68,7 +67,7 @@ docker:
 	docker build -t airbus:local .
 
 docker-run:
-	docker run --rm -p 9097:9097 -p 9098:9098 airbus:local
+	docker run --rm -p 9098:9098 airbus:local
 
 publish-client: setup
 	@out=$$(mktemp -d); \

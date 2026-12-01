@@ -11,16 +11,12 @@ where envelope handling is allowed to live. Method names and payload shapes:
 
 | Transport | Framing Mechanism | Typical Endpoint |
 | --------- | ----------------- | ---------------- |
-| **HTTP** (primary) | HTTP POST body (`application/json`) | `POST http://127.0.0.1:9098/rpc` |
+| **HTTP** (RPC) | HTTP POST body (`application/json`) | `POST http://127.0.0.1:9098/rpc` |
 | **WebSocket** (push) | Text frames with JSON-RPC `on_event` | `ws://127.0.0.1:9098/ws` |
-| **TCP** (legacy lab) | EOF / half-close framed JSON-RPC | `127.0.0.1:9097` |
 
 Production and Kubernetes should expose the **HTTP** port only (Ingress terminates TLS as
 `https` / `wss`). Clients open `GET /ws`, receive `{"session_id":…}`, then call
 `attach_listener` with that `session_id`. The daemon pushes `on_event` on the same socket.
-
-Legacy TCP `:9097` remains for local experiments; it is not Ingress-safe (half-close /
-`read_to_end` framing).
 
 ## Enforced Protocol Boundaries
 
@@ -49,13 +45,5 @@ Enforced by `make lint-protocol` (and documented for contributors in CONTRIBUTIN
 ### Codegen
 
 ```bash
-make generate      # update payloads after schema/ changes
-make lint-protocol # freshness check
+make generate
 ```
-
-## Related
-
-- Method catalog: [`schema/openrpc.json`](../schema/openrpc.json) ·
-  [`schema/payloads/`](../schema/payloads/)
-- Delivery semantics: [Queues & Dispatch](queues-and-dispatch.md)
-- Layer boundaries: [Architecture](architecture.md)

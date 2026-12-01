@@ -79,14 +79,14 @@ def test_callback_is_in_the_method_catalog():
     ],
 )
 def test_client_rejects_invalid_response_envelopes(monkeypatch, response):
-    client = RpcClient("127.0.0.1", 1)
+    client = RpcClient(http_base="http://127.0.0.1:1")
     monkeypatch.setattr(client, "_raw", lambda _: response)
     with pytest.raises(ValueError):
         client.call("ping")
 
 
 def test_generated_result_decode_rejects_invalid_enum(monkeypatch):
-    client = RpcClient("127.0.0.1", 1)
+    client = RpcClient(http_base="http://127.0.0.1:1")
     monkeypatch.setattr(
         client,
         "_raw",
@@ -147,7 +147,7 @@ def test_listener_rejects_invalid_requests_before_callback(rpc, document):
     ],
 )
 def test_batch_rejects_unmatched_duplicate_or_malformed_responses(monkeypatch, responses):
-    client = RpcClient("127.0.0.1", 1)
+    client = RpcClient(http_base="http://127.0.0.1:1")
     monkeypatch.setattr(client, "_raw", lambda _: responses)
     with pytest.raises(ValueError), client.batch():
         client.ping()

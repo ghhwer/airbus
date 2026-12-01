@@ -1,8 +1,7 @@
-//! Async TCP JSON-RPC client and push-event listener.
+//! Async HTTP JSON-RPC client and WebSocket push-event listener.
 
 use crate::endpoint::{
-    airbus_endpoint, airbus_http_base, http_base_to_ws_url, normalize_http_base, parse_endpoint,
-    tcp_peer_from_http_base,
+    airbus_http_base, http_base_to_ws_url, normalize_http_base, tcp_peer_from_http_base,
 };
 use crate::payloads::{
     AddParams, AddResult, AttachListenerParams, AttachListenerParamsSessionId, AttachListenerResult,
@@ -490,19 +489,17 @@ impl RpcClient {
     }
 
     pub fn from_env() -> Result<Self, ClientError> {
-        if let Some(base) = airbus_http_base() {
-            return Self::new("127.0.0.1", 0).with_http_base(base);
-        }
-        let (host, port) = airbus_endpoint().map_err(ClientError::Other)?;
-        Ok(Self::new(host, port))
+        let base = airbus_http_base().map_err(ClientError::Other)?;
+        Self::new("127.0.0.1", 0).with_http_base(base)
     }
 
     pub fn from_url(url: &str) -> Result<Self, ClientError> {
-        if url.starts_with("http://") || url.starts_with("https://") {
-            return Self::new("127.0.0.1", 0).with_http_base(url);
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err(ClientError::Other(format!(
+                "Airbus URL must be http(s)://… (got {url:?}); example: http://127.0.0.1:9098"
+            )));
         }
-        let (host, port) = parse_endpoint(url).map_err(ClientError::Other)?;
-        Ok(Self::new(host, port))
+        Self::new("127.0.0.1", 0).with_http_base(url)
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -512,10 +509,7 @@ impl RpcClient {
 
     pub fn ws_url(&self) -> Result<String, ClientError> {
         let base = self.http_base.as_ref().ok_or_else(|| {
-            ClientError::Other(
-                "WebSocket push requires an HTTP Airbus endpoint (http_base / AIRBUS_URL=http://…)"
-                    .into(),
-            )
+            ClientError::Other("missing http_base; use from_env / from_url / with_http_base".into())
         })?;
         http_base_to_ws_url(base).map_err(ClientError::Other)
     }
@@ -529,30 +523,12 @@ impl RpcClient {
     }
 
     pub async fn raw_text(&self, text: &str) -> Result<Option<Value>, ClientError> {
-        if self.http_base.is_some() {
-            return self.raw_http(text).await;
+        if self.http_base.is_none() {
+            return Err(ClientError::Other(
+                "missing http_base; use from_env / from_url / with_http_base".into(),
+            ));
         }
-        let connect = TcpStream::connect((self.host.as_str(), self.port));
-        let mut stream = timeout(self.timeout, connect)
-            .await
-            .map_err(|_| ClientError::Other("connect timed out".into()))??;
-        let buf = timeout(self.timeout, async {
-            stream.write_all(text.as_bytes()).await?;
-            stream.shutdown().await?;
-            let mut buf = Vec::new();
-            stream.read_to_end(&mut buf).await?;
-            Ok::<_, ClientError>(buf)
-        })
-        .await
-        .map_err(|_| ClientError::Other("rpc timed out".into()))??;
-
-        let body = String::from_utf8_lossy(&buf);
-        let body = body.trim();
-        if body.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(serde_json::from_str(body)?))
-        }
+        self.raw_http(text).await
     }
 
     async fn raw_http(&self, text: &str) -> Result<Option<Value>, ClientError> {

@@ -17,7 +17,7 @@ a network round-trip. Raw `RpcClient` + params remain available for advanced use
 from airbus_client import Queue, QueueMode, DispatchStrategy
 
 q = Queue(
-    "pipeline_jobs",  # AIRBUS_URL=http://…:9098 preferred; else TCP host+port
+    "pipeline_jobs",  # AIRBUS_URL=http://…:9098
     mode=QueueMode.fifo,
     dispatch_strategy=DispatchStrategy.round_robin,
 )
@@ -134,20 +134,22 @@ When a client calls `post_event`:
 
 ## Listener Architecture & Callbacks
 
-Airbus uses an **inverted callback architecture** for event delivery: instead of clients polling continuously, listeners open a TCP port and register with Airbus. Airbus then initiates RPC calls (`on_event`) to the listener.
+Airbus uses **client-initiated WebSocket push**: listeners open `GET /ws`, receive a
+`session_id`, then call `attach_listener`. The daemon pushes JSON-RPC `on_event` on that
+session (no dial-back).
 
 ### 1. Attaching a Listener
 
-A consumer process starts a TCP server, then calls `attach_listener`:
+Prefer the thin `Queue` handle (opens `/ws` and attaches for you). Raw attach:
 
 ```python
 from airbus_client.payloads import AttachListenerParams
 
+# session_id comes from the WebSocket hello frame after GET /ws
 res = client.attach_listener(
     AttachListenerParams(
         queue="pipeline_jobs",
-        host="127.0.0.1",
-        port=19050,
+        session_id=session_id,
         max_retries=5,
         exhaustion_timeout_ms=15000,
     )
@@ -157,13 +159,17 @@ listener_id = res.listener_id.root
 
 ### 2. The `on_event` Callback
 
-When an event is ready for dispatch, a dispatcher worker connects to the listener's TCP socket and sends JSON-RPC `on_event` with `{ queue, id, event }`. The listener must acknowledge with `{ "status": "ok" }`. Shapes: `[listener_event_params.schema.json](../schema/payloads/listener_event_params.schema.json)`, `[listener_event_result.schema.json](../schema/payloads/listener_event_result.schema.json)` (`status` enum is `"ok"` only).
+When an event is ready for dispatch, a dispatcher worker sends JSON-RPC `on_event` as a
+WebSocket text frame with `{ queue, id, event }`. The listener must acknowledge with
+`{ "status": "ok" }`. Shapes: [`listener_event_params.schema.json`](../schema/payloads/listener_event_params.schema.json),
+[`listener_event_result.schema.json`](../schema/payloads/listener_event_result.schema.json)
+(`status` enum is `"ok"` only).
 
 Failures are transport, timeout, or decode errors — not an application-level reject status.
 
 ### 3. Detaching a Listener
 
-When a worker shuts down, it detaches to avoid receiving further callbacks:
+When a worker shuts down, it detaches (and closes the WebSocket) to avoid further callbacks:
 
 ```python
 from airbus_client.payloads import DetachListenerParams

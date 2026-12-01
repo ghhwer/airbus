@@ -2,8 +2,7 @@
 
 /**
  * Schema-free Airbus JSON-RPC client for embedded.
- * Prefer HTTP POST /rpc on :9098 (same port as WebSocket /ws).
- * Legacy TCP :9097 remains for lab RPC only.
+ * HTTP POST /rpc on :9098 (same port as WebSocket /ws).
  * Typed payloads from generated airbus/payloads.h; daemon validates schemas.
  */
 
@@ -20,18 +19,14 @@ class EmbeddedRpcClient {
   EmbeddedRpcClient(const char *host, uint16_t port,
                     uint32_t timeout_ms = 8000);
 
-  /** Legacy TCP JSON-RPC endpoint (lab :9097). */
-  void set_endpoint(const char *host, uint16_t port);
-
-  /** Preferred HTTP JSON-RPC endpoint (`POST /rpc` on :9098). */
-  void set_http_endpoint(const char *host, uint16_t port,
-                         const char *path = "/rpc");
+  /** HTTP JSON-RPC endpoint (`POST /rpc` on :9098). */
+  void set_endpoint(const char *host, uint16_t port,
+                    const char *path = "/rpc");
 
   void set_timeout_ms(uint32_t timeout_ms);
 
   const String &host() const { return host_; }
   uint16_t port() const { return port_; }
-  bool http_mode() const { return http_mode_; }
 
   /** Raw JSON-RPC call. params may be nullptr (omit params). */
   bool call(const char *method, JsonDocument *params, JsonDocument &result,
@@ -82,13 +77,11 @@ class EmbeddedRpcClient {
   template <typename Result>
   bool invoke_no_params(const char *method, Result &result, String &err);
 
-  bool call_tcp_(const String &body, JsonDocument &result, String &err);
   bool call_http_(const String &body, JsonDocument &result, String &err);
 
   String host_;
   uint16_t port_ = 9098;
   String http_path_ = "/rpc";
-  bool http_mode_ = true;
   uint32_t timeout_ms_ = 8000;
   int next_id_ = 1;
 };

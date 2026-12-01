@@ -12,7 +12,7 @@ over a `full-duplex` queue
 - A few local workers competing for jobs on a `fifo` queue.
 - Service fan-out (`broadcast`) to several listeners on the same network or machine.
 
-![Airbus: Python, Rust, and ESP32 share JSON-RPC on :9097; browser debug UI on :9098](docs/assets/overview.svg)
+![Airbus: Python, Rust, and ESP32 share JSON-RPC over HTTP :9098 (/rpc + /ws)](docs/assets/overview.svg)
 
 ## What you get (and what you don’t)
 
@@ -71,12 +71,12 @@ If you are an agent just go to: [docs/agents/](docs/agents/README.md).
 [ghcr.io/ghhwer/airbus](https://github.com/ghhwer/airbus/pkgs/container/airbus)):
 
 ```bash
-docker run --rm -p 9097:9097 -p 9098:9098 ghcr.io/ghhwer/airbus:latest
+docker run --rm -p 9098:9098 ghcr.io/ghhwer/airbus:latest
 ```
 
 HTTP UI + `POST /rpc` + WebSocket `/ws` on **9098**
-([http://127.0.0.1:9098/](http://127.0.0.1:9098/)). Legacy TCP JSON-RPC remains on
-**9097** for lab use. Prefer `AIRBUS_URL=http://127.0.0.1:9098`.
+([http://127.0.0.1:9098/](http://127.0.0.1:9098/)). Prefer
+`AIRBUS_URL=http://127.0.0.1:9098`.
 
 **2. Post an event using python** (Python):
 

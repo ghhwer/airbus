@@ -32,24 +32,17 @@ make generate   # → client-embedded/include/airbus/payloads.h
 
 ## Connect and ping
 
-Prefer HTTP `:9098` (`POST /rpc`) — same port as WebSocket push. Legacy TCP `:9097`
-remains for lab RPC only.
+HTTP `:9098` (`POST /rpc`) — same port as WebSocket push.
 
 ```cpp
 #include <airbus/embedded_rpc.h>
 
 airbus::EmbeddedRpcClient rpc;
-rpc.set_http_endpoint("192.168.1.10", 9098);
+rpc.set_endpoint("192.168.1.10", 9098);
 String err;
 if (!rpc.ping(err)) {
   // err holds the failure message
 }
-```
-
-TCP lab endpoint:
-
-```cpp
-rpc.set_endpoint("192.168.1.10", 9097);
 ```
 
 ## Create a queue and publish
@@ -95,7 +88,7 @@ void on_event(const airbus::ListenerEventParams &params, void * /*user*/) {
 
 void setup() {
   // ... WiFi.begin ...
-  rpc.set_http_endpoint("192.168.1.10", 9098);
+  rpc.set_endpoint("192.168.1.10", 9098);
   listener.set_on_event(on_event);
   if (!listener.connect("192.168.1.10", 9098, "/ws")) {
     // handle connect failure

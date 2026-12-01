@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" role="img" aria-labelledby="title desc">
   <title id="title">Airbus overview</title>
-  <desc id="desc">Multiple devices share Airbus over JSON-RPC TCP on port 9097. A browser hits the HTTP debug UI on port 9098.</desc>
+  <desc id="desc">Multiple devices share Airbus over HTTP JSON-RPC and WebSocket push on port 9098. A browser hits the same HTTP debug UI.</desc>
   <defs>
     <style>
       .canvas { fill: #f6f7f9; }
@@ -122,8 +122,8 @@
 
     <g transform="translate(28, 100)">
       <rect class="port" width="54" height="22" rx="6"/>
-      <text class="port-text" x="10" y="15">:9097</text>
-      <text class="hub-sub" x="66" y="15">RPC for devices</text>
+      <text class="port-text" x="10" y="15">:9098</text>
+      <text class="hub-sub" x="66" y="15">/rpc + /ws</text>
     </g>
     <g transform="translate(28, 136)">
       <rect class="port" width="54" height="22" rx="6"/>

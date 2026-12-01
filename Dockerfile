@@ -19,11 +19,10 @@ FROM scratch
 COPY --from=builder /src/target/x86_64-unknown-linux-musl/release/airbus /airbus
 COPY resources /opt/airbus/resources
 
-ENV AIRBUS_LISTEN=0.0.0.0:9097 \
-	AIRBUS_HTTP=0.0.0.0:9098 \
+ENV AIRBUS_HTTP=0.0.0.0:9098 \
 	AIRBUS_RESOURCES=/opt/airbus/resources/ui
 
-EXPOSE 9097 9098
+EXPOSE 9098
 
 ENTRYPOINT ["/airbus"]
-CMD ["--listen", "0.0.0.0:9097", "--http", "0.0.0.0:9098", "--resources", "/opt/airbus/resources/ui"]
+CMD ["--http", "0.0.0.0:9098", "--resources", "/opt/airbus/resources/ui"]

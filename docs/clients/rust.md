@@ -7,8 +7,8 @@ cargo add airbus-client
 export AIRBUS_URL=http://127.0.0.1:9098
 ```
 
-Endpoint defaults: `AIRBUS_URL=http(s)://host[:port]` (preferred), or legacy
-`AIRBUS_HOST` / `AIRBUS_PORT` / `host:port` TCP (RPC only; no push).
+Endpoint defaults: `AIRBUS_URL=http(s)://host[:port]`, or `AIRBUS_HOST` /
+`AIRBUS_PORT` as `http://host:port` (default `127.0.0.1:9098`).
 
 Push listeners open `GET /ws`, receive a `session_id`, and pass it to
 `attach_listener`. No dial-back / listen host is required.

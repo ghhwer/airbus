@@ -39,21 +39,18 @@ fn resources_dir() -> PathBuf {
         .join("ui")
 }
 
-/// Start Airbus with TCP + HTTP/WS; return an HTTP [`RpcClient`].
+/// Start Airbus with HTTP/WS; return an HTTP [`RpcClient`].
 pub async fn start_server() -> Result<ServerGuard, Box<dyn std::error::Error + Send + Sync>> {
-    start_server_with("127.0.0.1:0", "127.0.0.1:0", Duration::from_secs(2)).await
+    start_server_with("127.0.0.1:0", Duration::from_secs(2)).await
 }
 
 pub async fn start_server_with(
-    bind: &str,
     http_bind: &str,
     wait: Duration,
 ) -> Result<ServerGuard, Box<dyn std::error::Error + Send + Sync>> {
     let resources = resources_dir();
     let mut child = Command::new(airbus_bin())
         .args([
-            "--listen",
-            bind,
             "--http",
             http_bind,
             "--resources",

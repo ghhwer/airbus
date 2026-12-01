@@ -7,8 +7,8 @@ pip install airbus-client
 export AIRBUS_URL=http://127.0.0.1:9098
 ```
 
-Endpoint defaults: `AIRBUS_URL=http://host:9098` (preferred), or legacy
-`AIRBUS_HOST` / `AIRBUS_PORT` TCP (RPC only; no push).
+Endpoint defaults: `AIRBUS_URL=http://host:9098`, or `AIRBUS_HOST` /
+`AIRBUS_PORT` as `http://host:port` (default `127.0.0.1:9098`).
 
 Push listeners open `GET /ws`, receive a `session_id`, and pass it to
 `attach_listener`. No dial-back / listen host is required.

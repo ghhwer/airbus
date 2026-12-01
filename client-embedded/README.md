@@ -36,7 +36,7 @@ make generate   # → client-embedded/include/airbus/payloads.h
 #include <airbus/embedded_listener.h>
 
 airbus::EmbeddedRpcClient rpc;
-rpc.set_http_endpoint("192.168.1.10", 9098);  // POST /rpc
+rpc.set_endpoint("192.168.1.10", 9098);  // POST /rpc
 String err;
 rpc.ping(err);
 
@@ -72,8 +72,8 @@ See `examples/esp32_listener/` for a minimal sketch (includes `post_event`), and
 1. **No schema validation on device** — trust the daemon; types come from codegen.
 2. **Poll, don't thread** — WebSocket client + `poll()` avoids fighting AsyncTCP stacks.
 3. **Ack after callback** — reply `{status:"ok"}` once the app callback returns.
-4. **HTTP + WS** — prefer `:9098` (`/rpc` + `/ws`). Legacy TCP `:9097` via `set_endpoint`
-   is RPC-only (no push). Plain `ws://`/`http://` only; terminate TLS at Ingress.
+4. **HTTP + WS** — `:9098` (`/rpc` + `/ws`). Plain `ws://`/`http://` only; terminate TLS
+   at Ingress.
 5. **Health** — periodically call `listener_is_active` and re-open `/ws` + `attach` if
    missing / `active:false`.
 

@@ -1,99 +1,23 @@
 #include <airbus/embedded_rpc.h>
 
 #include <WiFiClient.h>
-#include <lwip/sockets.h>
 #include <type_traits>
 
 namespace airbus {
 
 EmbeddedRpcClient::EmbeddedRpcClient(const char *host, uint16_t port,
                                      uint32_t timeout_ms)
-    : host_(host ? host : ""),
-      port_(port),
-      http_mode_(true),
-      timeout_ms_(timeout_ms) {}
+    : host_(host ? host : ""), port_(port), timeout_ms_(timeout_ms) {}
 
-void EmbeddedRpcClient::set_endpoint(const char *host, uint16_t port) {
+void EmbeddedRpcClient::set_endpoint(const char *host, uint16_t port,
+                                     const char *path) {
   host_ = host ? host : "";
   port_ = port;
-  http_mode_ = false;
-  http_path_ = "/rpc";
-}
-
-void EmbeddedRpcClient::set_http_endpoint(const char *host, uint16_t port,
-                                          const char *path) {
-  host_ = host ? host : "";
-  port_ = port;
-  http_mode_ = true;
   http_path_ = (path && path[0]) ? path : "/rpc";
 }
 
 void EmbeddedRpcClient::set_timeout_ms(uint32_t timeout_ms) {
   timeout_ms_ = timeout_ms;
-}
-
-bool EmbeddedRpcClient::call_tcp_(const String &body, JsonDocument &result,
-                                  String &err) {
-  WiFiClient client;
-  client.setTimeout(timeout_ms_ / 1000);
-  if (!client.connect(host_.c_str(), port_)) {
-    err = "connect_failed";
-    return false;
-  }
-
-  if (client.print(body) != (int)body.length()) {
-    client.stop();
-    err = "send_failed";
-    return false;
-  }
-  client.flush();
-
-  int fd = client.fd();
-  if (fd >= 0) {
-    ::shutdown(fd, SHUT_WR);
-  }
-
-  String resp;
-  resp.reserve(512);
-  const uint32_t start = millis();
-  while (millis() - start < timeout_ms_) {
-    while (client.available()) {
-      const char c = (char)client.read();
-      if (c == '\n') {
-        goto got_line;
-      }
-      resp += c;
-      if (resp.length() > 4096) {
-        client.stop();
-        err = "resp_too_large";
-        return false;
-      }
-    }
-    if (!client.connected() && !client.available()) {
-      break;
-    }
-    delay(1);
-  }
-got_line:
-  client.stop();
-
-  if (resp.length() == 0) {
-    err = "empty_response";
-    return false;
-  }
-
-  JsonDocument doc;
-  if (deserializeJson(doc, resp)) {
-    err = "bad_json";
-    return false;
-  }
-  if (doc["error"].is<JsonObject>()) {
-    err = doc["error"]["message"] | "rpc_error";
-    return false;
-  }
-  result.clear();
-  result.set(doc["result"]);
-  return true;
 }
 
 bool EmbeddedRpcClient::call_http_(const String &body, JsonDocument &result,
@@ -191,10 +115,6 @@ bool EmbeddedRpcClient::call(const char *method, JsonDocument *params,
 
   String body;
   serializeJson(req, body);
-  if (!http_mode_) {
-    body += '\n';
-    return call_tcp_(body, result, err);
-  }
   return call_http_(body, result, err);
 }
 

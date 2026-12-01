@@ -22,7 +22,7 @@ repro / ask, what you expected, what happened.
 
 ```bash
 make setup && make build && make run
-# HTTP UI + /rpc + /ws :9098 — legacy TCP :9097
+# HTTP UI + /rpc + /ws :9098
 ```
 
 ```bash
@@ -37,7 +37,7 @@ Local image (instead of GHCR): `docker compose up --build` or
 CLI shape:
 
 ```text
-airbus --listen [host:]port [--http [host:]port --resources DIR]
+airbus --http [host:]port --resources DIR
 ```
 
 ## Repo map
@@ -84,8 +84,8 @@ After tagging `v*`:
 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
-| `AIRBUS_URL` | (unset → TCP localhost) | Prefer `http://127.0.0.1:9098` |
-| `AIRBUS_HOST` / `AIRBUS_PORT` | `127.0.0.1` / `9097` | Legacy TCP fallbacks |
+| `AIRBUS_URL` | `http://127.0.0.1:9098` | Client HTTP base |
+| `AIRBUS_HOST` / `AIRBUS_PORT` | `127.0.0.1` / `9098` | Fallback when `AIRBUS_URL` unset |
 | `AIRBUS_BIN` | `out/airbus` | Binary for tests / `start_server` |
 | `AIRBUS_HTTP_URL` | `0.0.0.0:9098` | HTTP listener (`make run`) |
 | `AIRBUS_RESOURCES` | `resources/ui` | Static UI assets |

@@ -423,9 +423,9 @@ fn io_parse_listen_host_port() {
 
 #[test]
 fn io_parse_listen_bare_port() {
-    let (host, port) = parse_listen("9097").unwrap();
+    let (host, port) = parse_listen("9098").unwrap();
     assert_eq!(host, "127.0.0.1");
-    assert_eq!(port, 9097);
+    assert_eq!(port, 9098);
 }
 
 #[test]

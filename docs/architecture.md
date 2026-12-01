@@ -35,7 +35,7 @@ airbus/
 | Layer                  | Path                           | Responsibility                                                                                            |
 | ---------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | **Schema**             | `schema/`                      | Payload JSON Schema and OpenRPC method catalog.                                                           |
-| **I/O & Transport**    | `src/io/`                      | TCP accept loop (legacy), HTTP (`POST /rpc` + `GET /ws` + static UI), RPC adapter into method calls. |
+| **I/O & Transport**    | `src/io/`                      | HTTP (`POST /rpc` + `GET /ws` + static UI), RPC adapter into method calls. |
 | **Protocol**           | `src/proto/`                   | JSON-RPC 2.0 envelopes and generated payload types.                                                       |
 | **Application**        | `src/app/`                     | Typed handlers: validate, call runtime, return generated results.                                         |
 | **Runtime**            | `src/runtime/`                 | Named queues, mode-aware dispatch, delivery/retries, WebSocket session push (`on_event`).                 |
@@ -55,36 +55,29 @@ airbus/
 ```
                     ┌─────────────────────────┐
                     │       main thread       │
-                    │   (CLI & supervisor)    │
+                    │   HTTP server (:9098)   │
                     └────────────┬────────────┘
                                  │
-           ┌─────────────────────┴─────────────────────┐
-           ▼                                           ▼
+                     ┌───────────┴───────────┐
+                     ▼                       ▼
+           ┌─────────────────┐    ┌─────────────────┐
+           │ POST /rpc worker│    │ GET /ws session │
+           └────────┬────────┘    └────────┬────────┘
+                    └──────────┬───────────┘
+                               ▼
+                    ┌───────────────────────┐
+                    │  Shared queue runtime │
+                    └───────────┬───────────┘
+                                │
+          ┌─────────────────────┴─────────────────────┐
+          ▼                                           ▼
 ┌─────────────────────┐                     ┌─────────────────────┐
-│   TCP Accept Loop   │                     │  HTTP Server Loop   │
-│   (legacy :9097)    │                     │     (port 9098)     │
-└──────────┬──────────┘                     └──────────┬──────────┘
-           │                                           │
-           ▼ (per connection)              ┌───────────┴───────────┐
-┌─────────────────────┐                    ▼                       ▼
-│  Client TCP Worker  │          ┌─────────────────┐    ┌─────────────────┐
-└──────────┬──────────┘          │ POST /rpc worker│    │ GET /ws session │
-           │                     └────────┬────────┘    └────────┬────────┘
-           └──────────────────────────────┴──────────┬───────────┘
-                                                     ▼
-                                          ┌───────────────────────┐
-                                          │  Shared queue runtime │
-                                          └───────────┬───────────┘
-                                                      │
-                            ┌─────────────────────────┴─────────────────────────┐
-                            ▼                                                   ▼
-                 ┌─────────────────────┐                             ┌─────────────────────┐
-                 │ Dispatcher workers  │                             │ Session delivery    │
-                 │ (per active queue)  │                             │ (WS on_event push)  │
-                 └─────────────────────┘                             └─────────────────────┘
+│ Dispatcher workers  │                     │ Session delivery    │
+│ (per active queue)  │                     │ (WS on_event push)  │
+└─────────────────────┘                     └─────────────────────┘
 ```
 
-1. **Accept / HTTP / WS**: Inbound RPC is connection- or request-scoped; WebSocket sessions register in `runtime/sessions` and share the same queue state.
+1. **HTTP / WS**: Inbound RPC is request-scoped; WebSocket sessions register in `runtime/sessions` and share the same queue state.
 2. **Shared state**: Queue registry and listener pools are synchronized; publishers are not blocked on listener I/O.
 3. **Dispatch**: After `post_event` acks, background workers select listeners by queue mode and push `on_event` on the attached WebSocket session (see [Queues & Dispatch](queues-and-dispatch.md)).
 

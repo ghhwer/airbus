@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import urllib.error
 import urllib.request
@@ -267,68 +266,36 @@ class EventListener:
 class RpcClient:
     def __init__(
         self,
-        host: str | None = None,
-        port: int | None = None,
         timeout: float = 2.0,
         *,
         http_base: str | None = None,
     ) -> None:
-        from airbus_client.endpoint import airbus_endpoint, airbus_http_base, tcp_peer_from_http_base
+        from airbus_client.endpoint import airbus_http_base, tcp_peer_from_http_base
 
-        if http_base is None:
-            http_base = airbus_http_base()
-        if http_base is not None:
-            self.http_base = normalize_http_base(http_base)
-            self.host, self.port = tcp_peer_from_http_base(self.http_base)
-        else:
-            self.http_base = None
-            if host is None or port is None:
-                default_host, default_port = airbus_endpoint()
-                host = default_host if host is None else host
-                port = default_port if port is None else port
-            self.host = host
-            self.port = port
+        base = http_base if http_base is not None else airbus_http_base()
+        self.http_base = normalize_http_base(base)
+        self.host, self.port = tcp_peer_from_http_base(self.http_base)
         self.timeout = timeout
 
     @classmethod
     def from_url(cls, url: str, *, timeout: float = 2.0) -> RpcClient:
-        from airbus_client.endpoint import parse_endpoint
-
-        if url.startswith("http://") or url.startswith("https://"):
-            return cls(http_base=url, timeout=timeout)
-        host, port = parse_endpoint(url)
-        return cls(host, port, timeout=timeout)
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise ValueError(
+                f"Airbus URL must be http(s)://… (got {url!r}); "
+                "example: http://127.0.0.1:9098"
+            )
+        return cls(http_base=url, timeout=timeout)
 
     def ws_url(self) -> str:
-        if self.http_base is None:
-            raise RuntimeError(
-                "WebSocket push requires an HTTP Airbus endpoint "
-                "(AIRBUS_URL=http://host:9098 or RpcClient(http_base=...))"
-            )
         return http_base_to_ws_url(self.http_base)
 
     def _raw(self, payload: Any) -> Any | None:
         return self._raw_text(json.dumps(payload))
 
     def _raw_text(self, text: str) -> Any | None:
-        if self.http_base is not None:
-            return self._raw_http(text)
-        with socket.create_connection((self.host, self.port), timeout=self.timeout) as sock:
-            sock.sendall(text.encode())
-            sock.shutdown(socket.SHUT_WR)
-            chunks: list[bytes] = []
-            while True:
-                chunk = sock.recv(4096)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-        body = b"".join(chunks).decode().strip()
-        if not body:
-            return None
-        return json.loads(body)
+        return self._raw_http(text)
 
     def _raw_http(self, text: str) -> Any | None:
-        assert self.http_base is not None
         req = urllib.request.Request(
             f"{self.http_base}/rpc",
             data=text.encode(),

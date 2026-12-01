@@ -7,9 +7,8 @@ read `[../../CONTRIBUTING.md](../../CONTRIBUTING.md)`.
 ## Positioning (be honest)
 
 Airbus is a **lightweight in-process-memory event bus** exposed as JSON-RPC 2.0
-over HTTP (`POST /rpc`) with WebSocket push (`GET /ws`), plus legacy TCP for lab
-RPC. One binary/container, schema-backed methods, clients for Python / async Rust /
-ESP32.
+over HTTP (`POST /rpc`) with WebSocket push (`GET /ws`). One binary/container,
+schema-backed methods, clients for Python / async Rust / ESP32.
 
 
 | Need                                                        | Prefer Airbus?        | Prefer something else          |
@@ -30,7 +29,7 @@ of it. Not an enterprise ops product.
 ## What you get as a consumer
 
 1. **Daemon** — `ghcr.io/ghhwer/airbus` (or build from source; see CONTRIBUTE).
-2. **RPC** — HTTP `:9098` UI + `POST /rpc` (primary); legacy TCP `:9097` for lab only.
+2. **RPC** — HTTP `:9098` UI + `POST /rpc` + `GET /ws`.
 3. **Clients** — `pip install airbus-client`, `cargo add airbus-client`, ESP32
   PlatformIO zip from GitHub Releases.
 4. **Queue modes** — `broadcast` (fan-out), `fifo` (+ optional
@@ -43,7 +42,7 @@ Endpoint env: `AIRBUS_URL=http://host:9098` (or `https://…` behind Ingress).
 ## Minimal adopt path
 
 ```bash
-docker run --rm -p 9097:9097 -p 9098:9098 ghcr.io/ghhwer/airbus:latest
+docker run --rm -p 9098:9098 ghcr.io/ghhwer/airbus:latest
 export AIRBUS_URL=http://127.0.0.1:9098
 ```
 
