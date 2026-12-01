@@ -1,6 +1,7 @@
 //! Background scheduling and lifecycle. Queue policies perform individual deliveries.
 use super::dispatch::dispatch_queue;
 use super::QueueRegistry;
+use crate::runtime::sessions::SessionRegistry;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -44,12 +45,12 @@ pub(super) struct Dispatcher {
 }
 
 impl Dispatcher {
-    pub(super) fn start(queues: QueueRegistry) -> Self {
+    pub(super) fn start(queues: QueueRegistry, sessions: SessionRegistry) -> Self {
         let signal = Arc::new(Signal::default());
         let thread_signal = Arc::clone(&signal);
         let handle = std::thread::Builder::new()
             .name("airbus-dispatcher".to_string())
-            .spawn(move || run(queues, thread_signal))
+            .spawn(move || run(queues, sessions, thread_signal))
             .expect("spawn dispatcher thread");
         Self {
             signal,
@@ -74,7 +75,7 @@ impl Drop for Dispatcher {
     }
 }
 
-fn run(queues: QueueRegistry, signal: Arc<Signal>) {
+fn run(queues: QueueRegistry, sessions: SessionRegistry, signal: Arc<Signal>) {
     while !signal.is_shutdown() {
         signal.wait();
         if signal.is_shutdown() {
@@ -90,7 +91,7 @@ fn run(queues: QueueRegistry, signal: Arc<Signal>) {
                 .collect()
         };
         for (name, queue) in entries {
-            dispatch_queue(&name, &queue);
+            dispatch_queue(&name, &queue, &sessions);
         }
     }
 }

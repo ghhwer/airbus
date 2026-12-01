@@ -35,10 +35,10 @@ airbus/
 | Layer                  | Path                           | Responsibility                                                                                            |
 | ---------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | **Schema**             | `schema/`                      | Payload JSON Schema and OpenRPC method catalog.                                                           |
-| **I/O & Transport**    | `src/io/`                      | TCP accept loop, optional HTTP (`POST /rpc` + static UI), RPC adapter that turns bytes into method calls. |
+| **I/O & Transport**    | `src/io/`                      | TCP accept loop (legacy), HTTP (`POST /rpc` + `GET /ws` + static UI), RPC adapter into method calls. |
 | **Protocol**           | `src/proto/`                   | JSON-RPC 2.0 envelopes and generated payload types.                                                       |
 | **Application**        | `src/app/`                     | Typed handlers: validate, call runtime, return generated results.                                         |
-| **Runtime**            | `src/runtime/`                 | Named queues, mode-aware dispatch, delivery/retries, listener dial-out (`on_event`).                      |
+| **Runtime**            | `src/runtime/`                 | Named queues, mode-aware dispatch, delivery/retries, WebSocket session push (`on_event`).                 |
 | **Wiring / bootstrap** | `src/wiring.rs`, `src/main.rs` | Register methods, parse CLI, spawn listeners.                                                             |
 | **Clients**            | `client-*/`                    | SDKs that speak the same contract; not part of the daemon process.                                        |
 
@@ -62,35 +62,35 @@ airbus/
            ▼                                           ▼
 ┌─────────────────────┐                     ┌─────────────────────┐
 │   TCP Accept Loop   │                     │  HTTP Server Loop   │
-│     (port 9097)     │                     │     (port 9098)     │
+│   (legacy :9097)    │                     │     (port 9098)     │
 └──────────┬──────────┘                     └──────────┬──────────┘
            │                                           │
-           ▼ (per connection)                          ▼ (per request)
-┌─────────────────────┐                     ┌─────────────────────┐
-│  Client TCP Worker  │                     │  HTTP Request Worker│
-└──────────┬──────────┘                     └──────────┬──────────┘
-           │                                           │
-           └─────────────────────┬─────────────────────┘
-                                 ▼
-                     ┌───────────────────────┐
-                     │  Shared queue runtime │
-                     └───────────┬───────────┘
-                                 │
-           ┌─────────────────────┴─────────────────────┐
-           ▼                                           ▼
-┌─────────────────────┐                     ┌─────────────────────┐
-│ Dispatcher workers  │                     │ Dispatcher workers  │
-│ (per active queue)  │                     │ (dial listeners)    │
-└─────────────────────┘                     └─────────────────────┘
+           ▼ (per connection)              ┌───────────┴───────────┐
+┌─────────────────────┐                    ▼                       ▼
+│  Client TCP Worker  │          ┌─────────────────┐    ┌─────────────────┐
+└──────────┬──────────┘          │ POST /rpc worker│    │ GET /ws session │
+           │                     └────────┬────────┘    └────────┬────────┘
+           └──────────────────────────────┴──────────┬───────────┘
+                                                     ▼
+                                          ┌───────────────────────┐
+                                          │  Shared queue runtime │
+                                          └───────────┬───────────┘
+                                                      │
+                            ┌─────────────────────────┴─────────────────────────┐
+                            ▼                                                   ▼
+                 ┌─────────────────────┐                             ┌─────────────────────┐
+                 │ Dispatcher workers  │                             │ Session delivery    │
+                 │ (per active queue)  │                             │ (WS on_event push)  │
+                 └─────────────────────┘                             └─────────────────────┘
 ```
 
-1. **Accept / HTTP**: Inbound RPC is handled on connection- or request-scoped workers; they share the same application + runtime state.
+1. **Accept / HTTP / WS**: Inbound RPC is connection- or request-scoped; WebSocket sessions register in `runtime/sessions` and share the same queue state.
 2. **Shared state**: Queue registry and listener pools are synchronized; publishers are not blocked on listener I/O.
-3. **Dispatch**: After `post_event` acks, background workers select listeners by queue mode and dial `on_event` (see [Queues & Dispatch](queues-and-dispatch.md)).
+3. **Dispatch**: After `post_event` acks, background workers select listeners by queue mode and push `on_event` on the attached WebSocket session (see [Queues & Dispatch](queues-and-dispatch.md)).
 
 ## Debug UI
 
-Optional HTTP serves static assets from `resources/ui/` and the same JSON-RPC surface at `POST /rpc`. The browser speaks native JSON-RPC — no REST translation layer.
+HTTP serves static assets from `resources/ui/`, `POST /rpc`, and `GET /ws`. The browser speaks native JSON-RPC — no REST translation layer.
 
 ## Related
 

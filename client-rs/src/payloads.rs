@@ -248,14 +248,63 @@ pub struct AttachListenerParams {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub exhaustion_timeout_ms: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub host: ::std::option::Option<::std::string::String>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub max_retries: ::std::option::Option<u64>,
-    pub port: ::std::num::NonZeroU64,
     pub queue: QueueName,
+    #[doc = "WebSocket session id from GET /ws hello; daemon pushes on_event on that session"]
+    pub session_id: AttachListenerParamsSessionId,
     #[doc = "Listener side for full-duplex queues; required when mode is full-duplex, rejected otherwise"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub side: ::std::option::Option<DuplexSide>,
+}
+#[doc = "WebSocket session id from GET /ws hello; daemon pushes on_event on that session"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct AttachListenerParamsSessionId(::std::string::String);
+impl ::std::ops::Deref for AttachListenerParamsSessionId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<AttachListenerParamsSessionId> for ::std::string::String {
+    fn from(value: AttachListenerParamsSessionId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for AttachListenerParamsSessionId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for AttachListenerParamsSessionId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for AttachListenerParamsSessionId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for AttachListenerParamsSessionId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
 }
 #[doc = "`AttachListenerResult`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -606,11 +655,10 @@ pub struct ListListenersResult {
 pub struct ListListenersResultListenersItem {
     pub active: bool,
     pub failure_count: u64,
-    pub host: ::std::string::String,
     pub id: ListListenersResultListenersItemId,
     pub mode: QueueMode,
-    pub port: ::std::num::NonZeroU64,
     pub queue: QueueName,
+    pub session_id: ListListenersResultListenersItemSessionId,
     #[doc = "Present for full-duplex listeners"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub side: ::std::option::Option<DuplexSide>,
@@ -654,6 +702,56 @@ impl ::std::convert::TryFrom<::std::string::String> for ListListenersResultListe
     }
 }
 impl<'de> ::serde::Deserialize<'de> for ListListenersResultListenersItemId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ListListenersResultListenersItemSessionId`"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ListListenersResultListenersItemSessionId(::std::string::String);
+impl ::std::ops::Deref for ListListenersResultListenersItemSessionId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ListListenersResultListenersItemSessionId> for ::std::string::String {
+    fn from(value: ListListenersResultListenersItemSessionId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ListListenersResultListenersItemSessionId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ListListenersResultListenersItemSessionId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ListListenersResultListenersItemSessionId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ListListenersResultListenersItemSessionId {
     fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
     where
         D: ::serde::Deserializer<'de>,

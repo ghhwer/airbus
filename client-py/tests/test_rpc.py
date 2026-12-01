@@ -1,7 +1,6 @@
-"""Integration tests against a live Airbus process over TCP."""
+"""Integration tests against a live Airbus process over HTTP + WebSocket."""
 
 import re
-import socket
 import time
 import uuid
 
@@ -9,7 +8,6 @@ import pytest
 
 from airbus_client import Queue
 from airbus_client.payloads import (
-    AttachListenerParams,
     CreateQueueParams,
     DeleteQueueParams,
     ListListenersParams,
@@ -297,34 +295,17 @@ def test_failed_listener_start_cleans_up(rpc: RpcClient) -> None:
     assert len(rpc.list_listeners().listeners) == 0
 
 
-def test_server_listener_eviction_on_dead_port(rpc: RpcClient) -> None:
+def test_server_listener_eviction_on_session_close(rpc: RpcClient) -> None:
     queue = f"exhaust-{uuid.uuid4()}"
-    rpc.create_queue(CreateQueueParams(queue=queue, mode=QueueMode.fifo))
+    q = Queue(queue, mode=QueueMode.fifo, client=rpc)
+    listener = q.attach(lambda _e: None)
+    assert len(rpc.list_listeners(ListListenersParams(queue=queue)).listeners) == 1
 
-    # Bind and close socket to obtain an unused port
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.bind(("127.0.0.1", 0))
-    dead_port = s.getsockname()[1]
-    s.close()
+    # Drop the WebSocket without a clean detach RPC; daemon should drop the session.
+    assert listener._ws is not None
+    listener._ws.close()
+    listener._ws = None
 
-    attached = rpc.attach_listener(
-        AttachListenerParams(
-            queue=queue,
-            port=dead_port,
-            host="127.0.0.1",
-            max_retries=2,
-            exhaustion_timeout_ms=100,
-        )
-    )
-    assert attached.status == "attached"
-
-    listeners = rpc.list_listeners(ListListenersParams(queue=queue))
-    assert len(listeners.listeners) == 1
-
-    # Publish an event to trigger delivery attempts to the dead port
-    rpc.post_event(PostEventParams(queue=queue, event={"test": "dead"}))
-
-    # Wait for exhaustion eviction
     deadline = time.monotonic() + 3.0
     evicted = False
     while time.monotonic() < deadline:
@@ -334,50 +315,35 @@ def test_server_listener_eviction_on_dead_port(rpc: RpcClient) -> None:
             evicted = True
             break
 
-    assert evicted, "Unreachable listener should have been evicted by Airbus"
+    assert evicted, "Closed websocket session should detach its listeners"
+    listener.close()
 
 
 def test_broadcast_retains_event_when_listener_dies_and_evicts(rpc: RpcClient) -> None:
     queue = f"retain-{uuid.uuid4()}"
-    rpc.create_queue(CreateQueueParams(queue=queue, mode=QueueMode.broadcast))
+    q = Queue(queue, mode=QueueMode.broadcast, client=rpc)
+    listener = q.attach(lambda _e: None, max_retries=2, exhaustion_timeout_ms=100)
 
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.bind(("127.0.0.1", 0))
-    dead_port = s.getsockname()[1]
-    s.close()
-
-    rpc.attach_listener(
-        AttachListenerParams(
-            queue=queue,
-            port=dead_port,
-            host="127.0.0.1",
-            max_retries=2,
-            exhaustion_timeout_ms=100,
-        )
-    )
-
-    posted = rpc.post_event(PostEventParams(queue=queue, event={"test": "survives"}))
+    # Kill the WebSocket before posting so the session is gone and the listener detaches.
+    assert listener._ws is not None
+    listener._ws.close()
+    listener._ws = None
 
     deadline = time.monotonic() + 3.0
-    evicted = False
     while time.monotonic() < deadline:
         time.sleep(0.05)
-        listeners = rpc.list_listeners(ListListenersParams(queue=queue))
-        if len(listeners.listeners) == 0:
-            evicted = True
+        if not rpc.list_listeners(ListListenersParams(queue=queue)).listeners:
             break
+    assert not rpc.list_listeners(ListListenersParams(queue=queue)).listeners
 
-    assert evicted, "Unreachable listener should have been evicted"
-
-    # Event must NOT be dropped!
+    posted = rpc.post_event(PostEventParams(queue=queue, event={"test": "survives"}))
     peek = rpc.peek_events(PeekEventsParams(queue=queue))
     assert len(peek.events) == 1
     assert peek.events[0].id == posted.id
 
-    # A new listener attaching should receive the event
-    received = []
-    with Queue(queue, mode=QueueMode.broadcast, client=rpc) as q:
-        q.attach(received.append)
+    received: list[dict] = []
+    with Queue(queue, mode=QueueMode.broadcast, client=rpc) as q2:
+        q2.attach(received.append)
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
             if len(received) == 1:
@@ -387,3 +353,4 @@ def test_broadcast_retains_event_when_listener_dies_and_evicts(rpc: RpcClient) -
     assert len(received) == 1
     assert received[0]["id"] == posted.id
     assert len(rpc.peek_events(PeekEventsParams(queue=queue)).events) == 0
+    listener.close()

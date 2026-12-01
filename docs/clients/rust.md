@@ -1,17 +1,17 @@
 # Rust client (`airbus-client`)
 
-Async Tokio SDK for the Airbus JSON-RPC event bus.
+Async Tokio SDK for the Airbus JSON-RPC event bus (HTTP + WebSocket).
 
 ```bash
 cargo add airbus-client
+export AIRBUS_URL=http://127.0.0.1:9098
 ```
 
-Endpoint defaults: `AIRBUS_URL`, or `AIRBUS_HOST` / `AIRBUS_PORT`, else `127.0.0.1:9097`.
+Endpoint defaults: `AIRBUS_URL=http(s)://host[:port]` (preferred), or legacy
+`AIRBUS_HOST` / `AIRBUS_PORT` / `host:port` TCP (RPC only; no push).
 
-Push listeners register a callback host the daemon dials for `on_event`. The SDK
-auto-discovers that address; against a **remote** bus, override with
-`AIRBUS_LISTEN_HOST` or `Queue::with_listen_host` if the detected IP is not reachable
-from the daemon.
+Push listeners open `GET /ws`, receive a `session_id`, and pass it to
+`attach_listener`. No dial-back / listen host is required.
 
 ## Quick start
 
@@ -23,14 +23,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = RpcClient::from_env()?;
     assert_eq!(client.ping().await?.as_str(), "pong");
 
-    // Or pin an endpoint:
-    let client = RpcClient::new("127.0.0.1", 9097).with_timeout(std::time::Duration::from_secs(2));
-    let client = RpcClient::from_url("10.0.0.5:9097")?;
+    // Or pin an HTTP endpoint:
+    let client = RpcClient::from_url("http://10.0.0.5:9098")?;
     Ok(())
 }
 ```
-
-
 
 ## Attach and queues: `Queue`
 
@@ -72,12 +69,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     q.close().await;
     Ok(())
 }
-```
-
-```rust
-let mut q = Queue::connect("pipeline_jobs", QueueMode::Fifo, None)
-    .await?
-    .with_listen_host("10.0.0.42"); // pin if needed
 ```
 
 ### Full-duplex (host ↔ device)
@@ -152,8 +143,8 @@ Also available: `delete_queue`, `attach_listener`, `detach_listener`, `list_list
 
 Push delivery still goes through `Queue::attach` (reuse the client with
 `Queue::connect("jobs", QueueMode::Broadcast, Some(rpc.clone())).await?`). Raw
-`attach_listener` only registers a host/port the daemon should dial — it does not
-bind a local listener for you.
+`attach_listener` registers a WebSocket `session_id` — open `/ws` yourself if you are
+not using `Queue::attach`.
 
 ### Batches
 
@@ -200,4 +191,4 @@ Requires an `airbus` binary (`AIRBUS_BIN`, default `out/airbus`).
 | `protocol` / `endpoint` / `binary` | Internals                                                    |
 
 
-Package README: `[client-rs/README.md](../../client-rs/README.md)`.
+Package README: [`client-rs/README.md`](../../client-rs/README.md).

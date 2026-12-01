@@ -1,29 +1,28 @@
 # Python client (`airbus-client`)
 
-Install from PyPI and talk to a running Airbus daemon over TCP.
+Install from PyPI and talk to a running Airbus daemon over HTTP + WebSocket.
 
 ```bash
 pip install airbus-client
+export AIRBUS_URL=http://127.0.0.1:9098
 ```
 
-Endpoint defaults: `AIRBUS_URL`, or `AIRBUS_HOST` / `AIRBUS_PORT`, else `127.0.0.1:9097`.
+Endpoint defaults: `AIRBUS_URL=http://host:9098` (preferred), or legacy
+`AIRBUS_HOST` / `AIRBUS_PORT` TCP (RPC only; no push).
 
-Push listeners register a callback host the daemon dials for `on_event`. The SDK
-auto-discovers that address; against a **remote** bus, override with
-`AIRBUS_LISTEN_HOST` or `listen_host=` if the detected IP is not reachable from the
-daemon.
+Push listeners open `GET /ws`, receive a `session_id`, and pass it to
+`attach_listener`. No dial-back / listen host is required.
 
 ## Quick start
 
 ```python
 from airbus_client import RpcClient
 
-client = RpcClient()  # env defaults
+client = RpcClient()  # env defaults (prefer AIRBUS_URL=http://…)
 assert client.ping() == "pong"
 
-# Or pin an endpoint:
-client = RpcClient("127.0.0.1", 9097)
-client = RpcClient.from_url("10.0.0.5:9097")
+# Or pin an HTTP endpoint:
+client = RpcClient.from_url("http://10.0.0.5:9098")
 ```
 
 ## Attach and queues: `Queue`
@@ -49,12 +48,8 @@ listener = q.attach(on_event)
 assert q.post({"type": "job", "n": 1})
 assert q.is_ready()
 
-q.close()  # detach + stop local listener
+q.close()  # detach + close WebSocket
 # or: with Queue("pipeline_jobs", mode=QueueMode.fifo) as q: ...
-```
-
-```python
-q = Queue("pipeline_jobs", mode=QueueMode.fifo, listen_host="10.0.0.42")  # pin callback host
 ```
 
 ### Full-duplex (host ↔ device)
@@ -103,8 +98,8 @@ Other methods: `delete_queue`, `attach_listener`, `detach_listener`, `list_liste
 `queue_ready`, plus `ping` / `add` for smoke tests. Escape hatch: `call` / `notify`.
 
 Push delivery still goes through `Queue.attach` (reuse the client with
-`Queue("jobs", mode=..., client=client)`). Raw `attach_listener` only registers a
-host/port the daemon should dial — it does not bind a local listener for you.
+`Queue("jobs", mode=..., client=client)`). Raw `attach_listener` registers a WebSocket
+`session_id` — open `/ws` yourself if you are not using `Queue.attach`.
 
 ### Batches
 
@@ -146,6 +141,6 @@ Requires an `airbus` binary on `AIRBUS_BIN` (default `out/airbus` after `make bu
 | ------ | ---- |
 | `airbus_client` | Public: `Queue`, `RpcClient`, modes, `start_server` (`EventListener` from `attach`) |
 | `airbus_client.payloads` | Generated `*Params` / `*Result` |
-| `protocol` / `binary` / `endpoint` | Internals |
+| `protocol` / `binary` / `endpoint` / `ws` | Internals |
 
 Package README: [`client-py/README.md`](../../client-py/README.md).

@@ -74,21 +74,21 @@ If you are an agent just go to: [docs/agents/](docs/agents/README.md).
 docker run --rm -p 9097:9097 -p 9098:9098 ghcr.io/ghhwer/airbus:latest
 ```
 
-RPC on **9097**, debug UI at [http://127.0.0.1:9098/](http://127.0.0.1:9098/).
-Clients default to `127.0.0.1:9097`, or set `AIRBUS_URL` / `AIRBUS_HOST` +
-`AIRBUS_PORT`.
+HTTP UI + `POST /rpc` + WebSocket `/ws` on **9098**
+([http://127.0.0.1:9098/](http://127.0.0.1:9098/)). Legacy TCP JSON-RPC remains on
+**9097** for lab use. Prefer `AIRBUS_URL=http://127.0.0.1:9098`.
 
 **2. Post an event using python** (Python):
 
 ```bash
 pip install airbus-client
+export AIRBUS_URL=http://127.0.0.1:9098
 ```
 
 ```python
 from airbus_client import Queue, QueueMode
 
-q = Queue("jobs")          # uses AIRBUS_URL / host+port env
-q.create(QueueMode.fifo)
+q = Queue("jobs", mode=QueueMode.fifo)  # uses AIRBUS_URL
 q.attach(lambda e: print(e["event"]))
 q.post({"type": "hello"})
 ```

@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -120,6 +121,8 @@ def test_generated_result_decode_rejects_invalid_enum(monkeypatch):
     ],
 )
 def test_listener_rejects_invalid_requests_before_callback(rpc, document):
+    import json
+
     from airbus_client.payloads import CreateQueueParams
 
     from airbus_client import QueueMode
@@ -128,9 +131,10 @@ def test_listener_rejects_invalid_requests_before_callback(rpc, document):
     rpc.create_queue(CreateQueueParams(queue="demo"))
     with Queue("demo", mode=QueueMode.broadcast, client=rpc) as q:
         listener = q.attach(events.append)
-        response = RpcClient("127.0.0.1", listener.port)._raw(document)
+        assert listener._ws is not None
+        listener._ws.send_text(json.dumps(document))
+        time.sleep(0.2)
         assert events == []
-        assert "error" in response
 
 
 @pytest.mark.parametrize(

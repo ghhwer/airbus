@@ -4,11 +4,9 @@ Import from this package root for application use. Wire ``*Params`` / ``*Result`
 types live under ``airbus_client.payloads`` for raw RPC. ``protocol``,
 ``binary``, and ``endpoint`` are operational internals.
 
-Endpoint defaults: ``AIRBUS_URL`` or ``AIRBUS_HOST``/``AIRBUS_PORT`` (else
-``127.0.0.1:9097``). Prefer ``Queue(name, mode=...)`` which ensures the queue on
-construct (pass ``client=`` to reuse an ``RpcClient``). Push-listener callback
-host auto-discovers toward the peer unless ``AIRBUS_LISTEN_HOST`` /
-``listen_host=`` is set.
+Endpoint defaults: ``AIRBUS_URL`` as ``http(s)://host[:port]`` (``POST /rpc`` +
+``/ws`` push), or legacy ``host:port`` TCP. Prefer ``Queue(name, mode=...)``
+which ensures the queue on construct (pass ``client=`` to reuse an ``RpcClient``).
 """
 
 from airbus_client.binary import run_airbus

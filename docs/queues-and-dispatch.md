@@ -17,7 +17,7 @@ a network round-trip. Raw `RpcClient` + params remain available for advanced use
 from airbus_client import Queue, QueueMode, DispatchStrategy
 
 q = Queue(
-    "pipeline_jobs",  # AIRBUS_URL / host+port env, else 127.0.0.1:9097
+    "pipeline_jobs",  # AIRBUS_URL=http://…:9098 preferred; else TCP host+port
     mode=QueueMode.fifo,
     dispatch_strategy=DispatchStrategy.round_robin,
 )
@@ -89,14 +89,14 @@ Full-duplex (cross-route)
 - **Semantics**: Each event goes to **exactly one** listener (competing consumers).
 - `dispatch_strategy` (optional; default `round_robin`):
   - `round_robin` — cycle through healthy listeners; many may attach.
-  - `single_node` — **at most one** listener may attach; a second `attach_listener` from a **different host** fails with `fifo single_node queue already has a listener`. Reattaching from the **same host** (same or new port) replaces the prior registration (crash recovery).
+  - `single_node` — **at most one** listener may attach; a second `attach_listener` from a **different WebSocket `session_id`** fails with `fifo single_node queue already has a listener`. Reattaching with the **same `session_id`** replaces the prior registration (crash recovery).
 - **Use cases**: Job workers, exclusive single consumer pipelines.
 
 #### 3. `full-duplex`
 
 - **Semantics**: Exactly one `host` and one `device` listener; each event is delivered only to the **opposite** side of the publisher.
 - `side`: Required on `attach_listener` / `post_event` (`host` or `device`); rejected on other modes.
-- `dispatch_strategy`: Must not be set. Exclusivity is always one listener per side (not controlled by strategy). Reattaching from the same host on a side (same or new port) replaces the stale registration.
+- `dispatch_strategy`: Must not be set. Exclusivity is always one listener per side (not controlled by strategy). Reattaching with the same `session_id` on a side replaces the stale registration.
 - **Use cases**: Agent ↔ server terminal buses (e.g. IFT remote clients).
 
 ### Queue readiness (`queue_ready`)
@@ -186,15 +186,17 @@ Airbus manages delivery failures automatically based on per-listener configurati
 
 ### Failure Handling Flow
 
-1. If the listener's TCP port is unreachable, the socket times out, or the response cannot be decoded as a valid `status: "ok"` ack, the attempt fails.
+1. If the WebSocket session is gone, the write times out, or the response cannot be
+   decoded as a valid `status: "ok"` ack, the attempt fails.
 2. Upon failure:
   - In `broadcast` mode: The dispatcher records the failure and schedules a retry for that specific listener if `attempt < max_retries`.
   - In `fifo` mode: The event is immediately requeued and dispatched to another available listener.
 3. If an event exceeds its `exhaustion_timeout_ms` or `max_retries`, it is marked exhausted.
-4. If a listener process crashes and calls `attach_listener` again before exhaustion eviction, Airbus **replaces** the stale registration when:
-  - the new attach uses the same `host:port` (all modes), or
-  - for exclusive slots (`fifo`/`single_node`, `full-duplex` side), the new attach uses the **same host** even if the port changed.
-   A different host still fails exclusivity checks as before. `broadcast` / `fifo`/`round_robin` keep allowing multiple listeners on one host at different ports.
+4. If a listener process reconnects and calls `attach_listener` again before exhaustion
+   eviction, Airbus **replaces** the stale registration when the new attach uses the
+   **same `session_id`**. A different session still fails exclusivity checks for
+   `fifo`/`single_node` and `full-duplex` sides. `broadcast` / `fifo`/`round_robin` keep
+   allowing multiple listeners (each with its own session).
 
 ---
 
@@ -216,34 +218,17 @@ The debug UI uses the same call to show live queue state without disrupting acti
 
 ## Python Integration Example
 
-Below is a complete pattern for implementing a worker service with `airbus-client`:
+Prefer the thin `Queue` handle (opens `/ws`, attaches with `session_id`, handles acks):
 
 ```python
-import socket
-import threading
-from airbus_client import RpcClient
-from airbus_client.payloads import AttachListenerParams, DetachListenerParams
+from airbus_client import Queue, QueueMode
 
 def run_worker():
-    # 1. Connect to Airbus daemon
-    client = RpcClient("127.0.0.1", 9097)
-
-    # 2. Attach listener
-    attach_res = client.attach_listener(
-        AttachListenerParams(
-            queue="tasks",
-            host="127.0.0.1",
-            port=19099,
-        )
-    )
-    listener_id = attach_res.listener_id.root
-
-    try:
-        # 3. Listen on port 19099 for on_event callbacks
-        # (handle JSON-RPC on_event invocations from Airbus)
-        pass
-    finally:
-        # 4. Clean teardown
-        client.detach_listener(DetachListenerParams(listener_id=listener_id))
+    with Queue("tasks", mode=QueueMode.fifo) as q:
+        q.attach(lambda e: print(e["event"]))
+        # keep process alive while the WebSocket session runs
+        import time
+        while True:
+            time.sleep(1)
 ```
 

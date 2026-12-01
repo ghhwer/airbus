@@ -11,12 +11,16 @@ where envelope handling is allowed to live. Method names and payload shapes:
 
 | Transport | Framing Mechanism | Typical Endpoint |
 | --------- | ----------------- | ---------------- |
-| **TCP** | Newline-delimited JSON (`\n`) | `127.0.0.1:9097` |
-| **HTTP** | HTTP POST body (`application/json`) | `POST http://127.0.0.1:9098/rpc` |
+| **HTTP** (primary) | HTTP POST body (`application/json`) | `POST http://127.0.0.1:9098/rpc` |
+| **WebSocket** (push) | Text frames with JSON-RPC `on_event` | `ws://127.0.0.1:9098/ws` |
+| **TCP** (legacy lab) | EOF / half-close framed JSON-RPC | `127.0.0.1:9097` |
 
-On TCP, each request or response is one JSON object terminated by `\n` (`0x0A`). Multiple
-requests may be pipelined on a persistent connection. HTTP uses a normal POST body (no
-newline framing).
+Production and Kubernetes should expose the **HTTP** port only (Ingress terminates TLS as
+`https` / `wss`). Clients open `GET /ws`, receive `{"session_id":…}`, then call
+`attach_listener` with that `session_id`. The daemon pushes `on_event` on the same socket.
+
+Legacy TCP `:9097` remains for local experiments; it is not Ingress-safe (half-close /
+`read_to_end` framing).
 
 ## Enforced Protocol Boundaries
 

@@ -111,8 +111,8 @@ impl Queue {
         };
         if listener.record_delivery(delivered, now) {
             log::warn(&format!(
-                "client unreachable exhaustion: evicted listener {} on {}:{} for queue '{}' (retries={})",
-                listener.id, listener.host, listener.port, queue_name, listener.failure_count
+                "client unreachable exhaustion: evicted listener {} session {} for queue '{}' (retries={})",
+                listener.id, listener.session_id, queue_name, listener.failure_count
             ));
             self.detach_listener(listener_id);
         }

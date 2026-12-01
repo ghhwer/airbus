@@ -22,7 +22,7 @@ repro / ask, what you expected, what happened.
 
 ```bash
 make setup && make build && make run
-# TCP 0.0.0.0:9097 — UI http://127.0.0.1:9098/
+# HTTP UI + /rpc + /ws :9098 — legacy TCP :9097
 ```
 
 ```bash
@@ -84,8 +84,8 @@ After tagging `v*`:
 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
-| `AIRBUS_URL` | `127.0.0.1:9097` | Client TCP endpoint |
-| `AIRBUS_HOST` / `AIRBUS_PORT` | `127.0.0.1` / `9097` | Client fallbacks |
+| `AIRBUS_URL` | (unset → TCP localhost) | Prefer `http://127.0.0.1:9098` |
+| `AIRBUS_HOST` / `AIRBUS_PORT` | `127.0.0.1` / `9097` | Legacy TCP fallbacks |
 | `AIRBUS_BIN` | `out/airbus` | Binary for tests / `start_server` |
 | `AIRBUS_HTTP_URL` | `0.0.0.0:9098` | HTTP listener (`make run`) |
 | `AIRBUS_RESOURCES` | `resources/ui` | Static UI assets |

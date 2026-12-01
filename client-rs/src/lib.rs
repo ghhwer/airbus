@@ -1,11 +1,10 @@
 //! Async Tokio client for the Airbus JSON-RPC event bus.
 //!
 //! Wire `*Params` / `*Result` types live under [`payloads`]. Envelope helpers are in
-//! [`protocol`]. Endpoint defaults: `AIRBUS_URL` or `AIRBUS_HOST`/`AIRBUS_PORT` (else
-//! `127.0.0.1:9097`). Prefer [`Queue::connect`] which ensures the queue (pass
-//! `Some(client)` to reuse an [`RpcClient`]). Push-listener callback host
-//! auto-discovers toward the peer unless `AIRBUS_LISTEN_HOST` /
-//! [`Queue::with_listen_host`] is set.
+//! [`protocol`]. Prefer an HTTP(S) `AIRBUS_URL` (`http://host:9098`) for `POST /rpc`
+//! plus WebSocket push on `/ws`. Legacy TCP `host:port` remains for raw RPC only.
+//! Prefer [`Queue::connect`] which ensures the queue (pass `Some(client)` to reuse an
+//! [`RpcClient`]).
 
 pub mod binary;
 pub mod endpoint;

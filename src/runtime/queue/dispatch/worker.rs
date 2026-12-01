@@ -4,11 +4,13 @@ use super::super::policy::Event;
 use crate::io::log;
 use crate::runtime::queue::delivery::deliver_event;
 use crate::runtime::queue::SharedQueue;
+use crate::runtime::sessions::SessionRegistry;
 use std::time::Instant;
 
 pub(super) fn deliver(
     name: &str,
     queue: &SharedQueue,
+    sessions: &SessionRegistry,
     event: &Event,
     max_attempts: usize,
 ) -> Progress {
@@ -23,7 +25,8 @@ pub(super) fn deliver(
             return Progress::RetryLater;
         };
 
-        let delivered = deliver_event(&candidate, name, event.id, &event.value).is_ok();
+        let delivered =
+            deliver_event(sessions, &candidate, name, event.id, &event.value).is_ok();
         let Ok(mut state) = queue.lock() else {
             return Progress::RetryLater;
         };

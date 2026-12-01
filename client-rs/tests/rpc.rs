@@ -1,14 +1,13 @@
-//! Integration tests against a live Airbus process over TCP.
+//! Integration tests against a live Airbus process over HTTP + WebSocket.
 
 use airbus_client::payloads::{
-    AddParams, AttachListenerParams, CreateQueueParams, DeleteQueueParams, EventObject,
+    AddParams, CreateQueueParams, DeleteQueueParams, EventObject,
     ListListenersParams, PeekEventsParams, PostEventParams, QueueMode, QueueName,
 };
 use airbus_client::protocol::RpcError;
 use airbus_client::rpc::ClientError;
 use airbus_client::{start_server, Queue, ServerGuard};
 use serde_json::{json, Map, Value};
-use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -368,40 +367,29 @@ async fn test_failed_listener_start_cleans_up() {
 }
 
 #[tokio::test]
-async fn test_server_listener_eviction_on_dead_port() {
+async fn test_server_listener_eviction_on_session_close() {
     let guard = server().await;
     let rpc = &guard.client;
     let queue = queue_name("exhaust");
-    rpc.create_queue(&CreateQueueParams {
-        queue: queue.parse().unwrap(),
-        mode: Some(QueueMode::Fifo),
-        dispatch_strategy: None,
-    })
-    .await
-    .unwrap();
+    let mut q = Queue::connect(&queue, QueueMode::Fifo, Some(rpc.clone()))
+        .await
+        .unwrap();
+    q.attach(|_| async { Ok(()) }, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        rpc.list_listeners(Some(&ListListenersParams {
+            queue: Some(queue.parse().unwrap()),
+        }))
+        .await
+        .unwrap()
+        .listeners
+        .len(),
+        1
+    );
 
-    let dead = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dead_port = dead.local_addr().unwrap().port();
-    drop(dead);
-
-    rpc.attach_listener(&AttachListenerParams {
-        queue: queue.parse().unwrap(),
-        port: NonZeroU64::new(u64::from(dead_port)).unwrap(),
-        host: Some("127.0.0.1".into()),
-        max_retries: Some(2),
-        exhaustion_timeout_ms: Some(100),
-        side: None,
-    })
-    .await
-    .unwrap();
-
-    rpc.post_event(&PostEventParams {
-        queue: queue.parse().unwrap(),
-        event: EventObject(event_map(&[("test", json!("dead"))])),
-        side: None,
-    })
-    .await
-    .unwrap();
+    // Drop the queue/listener so the WebSocket closes without an explicit detach race.
+    q.close().await;
 
     let mut evicted = false;
     for _ in 0..30 {
@@ -417,7 +405,7 @@ async fn test_server_listener_eviction_on_dead_port() {
             break;
         }
     }
-    assert!(evicted, "unreachable listener should have been evicted");
+    assert!(evicted, "closed websocket session should detach listeners");
 }
 
 // Minimal regex without adding a heavy dep — inline for uuid v7 check.

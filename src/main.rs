@@ -94,7 +94,7 @@ fn main() {
 
     let app = Arc::new(AppService::new());
     let mut server = RpcServer::new();
-    bind_app_service(&mut server, app);
+    bind_app_service(&mut server, Arc::clone(&app));
     let server = Arc::new(server);
 
     if let (Some(http_spec), Some(resources)) = (cli.http, cli.resources) {
@@ -106,10 +106,17 @@ fn main() {
             }
         };
         let rpc = Arc::clone(&server);
+        let sessions = app.sessions();
+        let app_closed = Arc::clone(&app);
         thread::spawn(move || {
-            if let Err(e) = http_server::serve_http(&http_host, http_port, &resources, |bytes| {
-                rpc.on_bytes(bytes)
-            }) {
+            if let Err(e) = http_server::serve_http(
+                &http_host,
+                http_port,
+                &resources,
+                move |bytes| rpc.on_bytes(bytes),
+                sessions,
+                move |session_id| app_closed.on_session_closed(session_id),
+            ) {
                 log::error(&e);
                 process::exit(1);
             }

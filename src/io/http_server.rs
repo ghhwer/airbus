@@ -1,17 +1,63 @@
-//! Minimal HTTP server: static files from a resources dir + JSON-RPC at POST /rpc.
+//! Minimal HTTP server: static files, JSON-RPC at POST /rpc, WebSocket push at GET /ws.
 
 use super::{log, net};
+use crate::runtime::sessions::{run_websocket_session, SessionRegistry, SetReadTimeout};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{self, Cursor, Read, Write};
+use std::net::TcpStream;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
+use tungstenite::accept;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Accept HTTP connections. `POST /rpc` → `on_rpc`; `GET` → files under `resources`.
-pub fn serve_http<F>(host: &str, port: u16, resources: &Path, mut on_rpc: F) -> Result<(), String>
+/// Bytes already read + remaining stream, so tungstenite can finish a WS handshake.
+struct PrefixedStream {
+    prefix: Cursor<Vec<u8>>,
+    inner: TcpStream,
+}
+
+impl Read for PrefixedStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let from_prefix = self.prefix.read(buf)?;
+        if from_prefix > 0 {
+            return Ok(from_prefix);
+        }
+        self.inner.read(buf)
+    }
+}
+
+impl Write for PrefixedStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl SetReadTimeout for PrefixedStream {
+    fn set_read_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
+        self.inner.set_read_timeout(dur)
+    }
+}
+
+/// Accept HTTP connections. `POST /rpc` → `on_rpc`; `GET /ws` → WebSocket sessions;
+/// other `GET` → files under `resources`.
+pub fn serve_http<F, C>(
+    host: &str,
+    port: u16,
+    resources: &Path,
+    on_rpc: F,
+    sessions: SessionRegistry,
+    on_session_closed: C,
+) -> Result<(), String>
 where
-    F: FnMut(&[u8]) -> String,
+    F: Fn(&[u8]) -> String + Send + Sync + 'static,
+    C: Fn(&str) + Send + Sync + 'static,
 {
     let resources = fs::canonicalize(resources).map_err(|e| {
         format!(
@@ -34,8 +80,12 @@ where
         resources.display()
     ));
 
+    let on_rpc = Arc::new(on_rpc);
+    let on_session_closed = Arc::new(on_session_closed);
+    let resources = Arc::new(resources);
+
     loop {
-        let mut stream = match listener.accept() {
+        let stream = match listener.accept() {
             Ok(s) => s,
             Err(e) => {
                 log::error(&e.to_string());
@@ -44,21 +94,66 @@ where
         };
         let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
         let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
-        if let Err(e) = handle_connection(&mut stream, &resources, &mut on_rpc) {
-            log::error(&e);
-        }
+
+        let on_rpc = Arc::clone(&on_rpc);
+        let on_closed = Arc::clone(&on_session_closed);
+        let resources = Arc::clone(&resources);
+        let sessions = sessions.clone();
+        thread::spawn(move || {
+            if let Err(e) =
+                handle_connection(stream, &resources, on_rpc.as_ref(), sessions, on_closed.as_ref())
+            {
+                log::error(&e);
+            }
+        });
     }
 }
 
-fn handle_connection<F>(
-    stream: &mut std::net::TcpStream,
+fn handle_connection(
+    mut stream: TcpStream,
     resources: &Path,
-    on_rpc: &mut F,
-) -> Result<(), String>
-where
-    F: FnMut(&[u8]) -> String,
-{
-    let request = read_http_request(stream).map_err(|e| e.to_string())?;
+    on_rpc: &dyn Fn(&[u8]) -> String,
+    sessions: SessionRegistry,
+    on_session_closed: &dyn Fn(&str),
+) -> Result<(), String> {
+    let buffered = read_until_headers(&mut stream).map_err(|e| e.to_string())?;
+    let header_end = find_header_end(&buffered).ok_or_else(|| "incomplete HTTP headers".to_string())?;
+    let (method, path, headers) = parse_request_line_and_headers(&buffered[..header_end])
+        .map_err(|e| e.to_string())?;
+    let path_only = path.split('?').next().unwrap_or("/").to_string();
+
+    if method == "GET" && path_only == "/ws" && is_websocket_upgrade(&headers) {
+        let prefixed = PrefixedStream {
+            prefix: Cursor::new(buffered),
+            inner: stream,
+        };
+        let ws = accept(prefixed).map_err(|e| format!("websocket handshake failed: {e}"))?;
+        run_websocket_session(ws, sessions, |session_id| on_session_closed(session_id));
+        return Ok(());
+    }
+
+    let content_length = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.trim().parse().ok())
+        .unwrap_or(0usize);
+
+    let mut body = buffered[header_end..].to_vec();
+    let mut chunk = [0u8; 4096];
+    while body.len() < content_length {
+        let n = stream.read(&mut chunk).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    body.truncate(content_length);
+
+    let request = HttpRequest {
+        method,
+        path: path_only,
+        body,
+    };
     let response = dispatch(&request, resources, on_rpc);
     stream
         .write_all(&response)
@@ -66,13 +161,7 @@ where
     Ok(())
 }
 
-struct HttpRequest {
-    method: String,
-    path: String,
-    body: Vec<u8>,
-}
-
-fn read_http_request(stream: &mut std::net::TcpStream) -> std::io::Result<HttpRequest> {
+fn read_until_headers(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
@@ -81,45 +170,56 @@ fn read_http_request(stream: &mut std::net::TcpStream) -> std::io::Result<HttpRe
             break;
         }
         buf.extend_from_slice(&chunk[..n]);
-        if let Some(header_end) = find_header_end(&buf) {
-            let (header_bytes, rest) = buf.split_at(header_end);
-            let headers_text = String::from_utf8_lossy(header_bytes);
-            let mut lines = headers_text.split("\r\n");
-            let request_line = lines.next().unwrap_or("");
-            let mut parts = request_line.split_whitespace();
-            let method = parts.next().unwrap_or("GET").to_string();
-            let path = parts.next().unwrap_or("/").to_string();
-
-            let mut content_length = 0usize;
-            for line in lines {
-                let lower = line.to_ascii_lowercase();
-                if let Some(v) = lower.strip_prefix("content-length:") {
-                    content_length = v.trim().parse().unwrap_or(0);
-                }
-            }
-
-            let mut body = rest.to_vec();
-            while body.len() < content_length {
-                let n = stream.read(&mut chunk)?;
-                if n == 0 {
-                    break;
-                }
-                body.extend_from_slice(&chunk[..n]);
-            }
-            body.truncate(content_length);
-            return Ok(HttpRequest { method, path, body });
+        if find_header_end(&buf).is_some() {
+            return Ok(buf);
         }
         if buf.len() > 64 * 1024 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
                 "HTTP headers too large",
             ));
         }
     }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::UnexpectedEof,
+    Err(io::Error::new(
+        io::ErrorKind::UnexpectedEof,
         "incomplete HTTP request",
     ))
+}
+
+fn parse_request_line_and_headers(
+    header_bytes: &[u8],
+) -> io::Result<(String, String, Vec<(String, String)>)> {
+    let text = String::from_utf8_lossy(header_bytes);
+    let mut lines = text.split("\r\n");
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("GET").to_string();
+    let path = parts.next().unwrap_or("/").to_string();
+    let mut headers = Vec::new();
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            headers.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    Ok((method, path, headers))
+}
+
+fn is_websocket_upgrade(headers: &[(String, String)]) -> bool {
+    let upgrade = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("upgrade"))
+        .map(|(_, v)| v.as_str())
+        .unwrap_or("");
+    let connection = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("connection"))
+        .map(|(_, v)| v.as_str())
+        .unwrap_or("");
+    upgrade.eq_ignore_ascii_case("websocket")
+        && connection.to_ascii_lowercase().contains("upgrade")
 }
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {
@@ -128,16 +228,18 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
         .map(|i| i + 4)
 }
 
-fn dispatch<F>(request: &HttpRequest, resources: &Path, on_rpc: &mut F) -> Vec<u8>
-where
-    F: FnMut(&[u8]) -> String,
-{
-    let path = request.path.split('?').next().unwrap_or("/");
+struct HttpRequest {
+    method: String,
+    path: String,
+    body: Vec<u8>,
+}
+
+fn dispatch(request: &HttpRequest, resources: &Path, on_rpc: &dyn Fn(&[u8]) -> String) -> Vec<u8> {
+    let path = request.path.as_str();
     match (request.method.as_str(), path) {
         ("POST", "/rpc") => {
             let out = on_rpc(&request.body);
             if out.is_empty() {
-                // JSON-RPC notification: empty body with 204
                 http_response(204, "No Content", "text/plain; charset=utf-8", b"")
             } else {
                 http_response(
@@ -257,15 +359,15 @@ pub fn handle_request_for_test<F>(
     path: &str,
     body: &[u8],
     resources: &Path,
-    mut on_rpc: F,
+    on_rpc: F,
 ) -> Vec<u8>
 where
-    F: FnMut(&[u8]) -> String,
+    F: Fn(&[u8]) -> String,
 {
     let request = HttpRequest {
         method: method.to_string(),
         path: path.to_string(),
         body: body.to_vec(),
     };
-    dispatch(&request, resources, &mut on_rpc)
+    dispatch(&request, resources, &on_rpc)
 }

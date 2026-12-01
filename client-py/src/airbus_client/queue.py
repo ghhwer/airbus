@@ -1,18 +1,13 @@
 """Thin named-queue handle — ensure / delete / attach / post / readiness over Airbus RPC.
 
-Mode and side policy live in the Rust engine; this module only wraps RPC and owns
-the local listener port via ``EventListener``.
+Mode and side policy live in the Rust engine; this module wraps RPC and owns the
+WebSocket push session via ``EventListener``.
 
 Constructing a ``Queue`` **ensures** the named queue exists with the given ``mode``
 (and optional ``dispatch_strategy``): creates it if missing, or raises if it already
 exists with different config. That is a network round-trip.
 
-When ``client`` is omitted, uses ``RpcClient()`` (``AIRBUS_URL`` / host+port env,
-default ``127.0.0.1:9097``).
-
-``listen_host`` defaults to auto-discovery toward the Airbus peer (see
-``endpoint.resolve_listen_host``); pass an explicit host or set
-``AIRBUS_LISTEN_HOST`` to override.
+When ``client`` is omitted, uses ``RpcClient()`` (``AIRBUS_URL`` http(s) base preferred).
 """
 
 from __future__ import annotations
@@ -44,14 +39,12 @@ class Queue:
         client: RpcClient | None = None,
         side: DuplexSide | None = None,
         dispatch_strategy: DispatchStrategy | None = None,
-        listen_host: str | None = None,
     ) -> None:
         self._client = client if client is not None else RpcClient()
         self.name = name
         self.mode = mode
         self.side = side
         self.dispatch_strategy = dispatch_strategy
-        self._listen_host = listen_host
         self._listener: EventListener | None = None
         self._ensure()
 
@@ -80,14 +73,13 @@ class Queue:
         exhaustion_timeout_ms: int | None = None,
         max_retries: int | None = None,
     ) -> EventListener:
-        """Attach a listener. Raises RpcError if the queue does not exist or params are invalid."""
+        """Attach a WebSocket listener. Raises RpcError if the queue does not exist."""
         if self._listener is not None:
             self.close()
         listener = EventListener(
             self._client,
             self.name,
             on_event,
-            host=self._listen_host,
             side=self.side,
             max_events=max_events,
             exhaustion_timeout_ms=exhaustion_timeout_ms,

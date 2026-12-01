@@ -1,21 +1,19 @@
 use std::cmp::Ordering;
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-use std::cell::Cell;
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
 pub struct UuidV7 {
     bytes: [u8; 16],
 }
 
-thread_local! {
-    static RNG_STATE: Cell<u64> = const { Cell::new(0x9E37_79B9_7F4A_7C15) };
-}
+/// Process-wide PRNG so concurrent HTTP/WS worker threads cannot mint identical UUIDs.
+static RNG_STATE: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
 
 fn next_u64() -> u64 {
-    RNG_STATE.with(|state| {
-        let mut x = state.get();
+    loop {
+        let mut x = RNG_STATE.load(AtomicOrdering::Relaxed);
         if x == 0 {
             let seed = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -27,12 +25,17 @@ fn next_u64() -> u64 {
             }
         }
         // xorshift64*
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        state.set(x);
-        x
-    })
+        let mut y = x;
+        y ^= y << 13;
+        y ^= y >> 7;
+        y ^= y << 17;
+        if RNG_STATE
+            .compare_exchange(x, y, AtomicOrdering::Relaxed, AtomicOrdering::Relaxed)
+            .is_ok()
+        {
+            return y;
+        }
+    }
 }
 
 impl UuidV7 {

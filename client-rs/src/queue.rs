@@ -4,9 +4,7 @@
 //! the given [`QueueMode`] (and optional [`DispatchStrategy`]): create if missing, or
 //! error if it already exists with different config. That is a network round-trip.
 //!
-//! Listen host defaults to auto-discovery toward the Airbus peer (see
-//! [`crate::endpoint::resolve_listen_host`]); pass [`Queue::with_listen_host`] or set
-//! `AIRBUS_LISTEN_HOST` to override.
+//! Push delivery uses a client-initiated WebSocket session (`/ws`).
 
 use crate::payloads::{
     CreateQueueParams, DeleteQueueParams, DispatchStrategy, DuplexSide, EventObject,
@@ -24,7 +22,6 @@ pub struct Queue {
     pub mode: QueueMode,
     pub side: Option<DuplexSide>,
     pub dispatch_strategy: Option<DispatchStrategy>,
-    listen_host: Option<String>,
     listener: Option<EventListener>,
 }
 
@@ -55,7 +52,6 @@ impl Queue {
             mode,
             side: None,
             dispatch_strategy,
-            listen_host: None,
             listener: None,
         };
         q.ensure().await?;
@@ -79,12 +75,6 @@ impl Queue {
 
     pub fn with_side(mut self, side: DuplexSide) -> Self {
         self.side = Some(side);
-        self
-    }
-
-    /// Pin the callback host registered with Airbus (skips auto-discovery).
-    pub fn with_listen_host(mut self, host: impl Into<String>) -> Self {
-        self.listen_host = Some(host.into());
         self
     }
 
@@ -116,9 +106,6 @@ impl Queue {
             self.close().await;
         }
         let mut listener = EventListener::new(self.client.clone(), self.name.clone());
-        if let Some(host) = self.listen_host.clone() {
-            listener = listener.host(host);
-        }
         if let Some(side) = self.side {
             listener = listener.side(side);
         }
@@ -154,8 +141,8 @@ impl Queue {
             .await
         {
             Ok(listener) => Ok(Some(listener)),
-            Err(ClientError::Rpc(RpcError { code, message, .. }))
-                if code == protocol_invalid_params() && message.contains("does not exist") =>
+            Err(ClientError::Rpc(RpcError { code: -32602, message, .. }))
+                if message.contains("does not exist") =>
             {
                 Ok(None)
             }
@@ -178,8 +165,8 @@ impl Queue {
             .await
         {
             Ok(_) => Ok(true),
-            Err(ClientError::Rpc(RpcError { code, message, .. }))
-                if code == protocol_invalid_params() && message.contains("does not exist") =>
+            Err(ClientError::Rpc(RpcError { code: -32602, message, .. }))
+                if message.contains("does not exist") =>
             {
                 Ok(false)
             }
@@ -192,10 +179,7 @@ impl Queue {
             .name
             .parse()
             .map_err(|e: crate::payloads::error::ConversionError| ClientError::Other(e.to_string()))?;
-        let result = self
-            .client
-            .queue_ready(&QueueReadyParams { queue })
-            .await?;
+        let result = self.client.queue_ready(&QueueReadyParams { queue }).await?;
         Ok(result.ready)
     }
 
@@ -204,8 +188,4 @@ impl Queue {
             listener.close().await;
         }
     }
-}
-
-fn protocol_invalid_params() -> i64 {
-    crate::protocol::INVALID_PARAMS
 }

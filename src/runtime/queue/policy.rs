@@ -91,14 +91,13 @@ impl ModePolicy {
         listener: ListenerRegistration,
     ) -> Result<(), String> {
         // Crash recovery: replace a stale registration before exclusivity checks.
-        // - Exact host:port match (all modes).
-        // - Same host, different port: only for exclusive slots (fifo single_node /
-        //   full-duplex side), so broadcast / round_robin can still host many
-        //   listeners on one machine.
+        // - Exact session_id match (all modes).
+        // - Exclusive slots (fifo single_node / full-duplex side): replace any
+        //   prior listener on that slot when the new attach uses the same session.
         if let Some(stale_id) = Self::stale_listener_to_replace(self, queue, &listener) {
             log::info(&format!(
-                "replacing listener {} with new registration {} at {}:{}",
-                stale_id, listener.id, listener.host, listener.port
+                "replacing listener {} with new registration {} for session {}",
+                stale_id, listener.id, listener.session_id
             ));
             queue.detach_listener(&stale_id);
         }
@@ -147,7 +146,7 @@ impl ModePolicy {
         if let Some(l) = queue
             .listeners()
             .iter()
-            .find(|l| l.host == listener.host && l.port == listener.port)
+            .find(|l| l.session_id == listener.session_id)
         {
             return Some(l.id);
         }
@@ -155,17 +154,17 @@ impl ModePolicy {
         match policy {
             Self::Fifo {
                 strategy: DispatchStrategy::SingleNode,
-            } => queue
-                .listeners()
-                .iter()
-                .find(|l| l.host == listener.host)
-                .map(|l| l.id),
+            } => {
+                // Re-attach from the same WS session replaces the exclusive slot.
+                // A different session cannot steal the slot (checked below in attach).
+                None
+            }
             Self::FullDuplex => {
                 let side = listener.side?;
                 queue
                     .listeners()
                     .iter()
-                    .find(|l| l.side == Some(side) && l.host == listener.host)
+                    .find(|l| l.side == Some(side) && l.session_id == listener.session_id)
                     .map(|l| l.id)
             }
             Self::Broadcast

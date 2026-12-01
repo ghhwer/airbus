@@ -465,9 +465,7 @@ inline bool fromJson(JsonObjectConst src, DeleteQueueResult& value, String& err)
 
 struct AttachListenerParams {
   String queue{};
-  std::int64_t port{};
-  bool has_host = false;
-  String host{};
+  String session_id{};
   bool has_exhaustion_timeout_ms = false;
   std::int64_t exhaustion_timeout_ms{};
   bool has_max_retries = false;
@@ -478,10 +476,7 @@ struct AttachListenerParams {
 
 inline bool toJson(JsonObject dest, const AttachListenerParams& value, String& err) {
   dest["queue"] = value.queue;
-  dest["port"] = value.port;
-  if (value.has_host) {
-    dest["host"] = value.host;
-  }
+  dest["session_id"] = value.session_id;
   if (value.has_exhaustion_timeout_ms) {
     dest["exhaustion_timeout_ms"] = value.exhaustion_timeout_ms;
   }
@@ -497,14 +492,8 @@ inline bool toJson(JsonObject dest, const AttachListenerParams& value, String& e
 inline bool fromJson(JsonObjectConst src, AttachListenerParams& value, String& err) {
   if (src["queue"].isNull()) { err = "missing queue"; return false; }
   value.queue = src["queue"].as<String>();
-  if (!src["port"].is<std::int64_t>() && !src["port"].is<int>()) { err = "missing port"; return false; }
-  value.port = src["port"].as<std::int64_t>();
-  if (src["host"].isNull()) {
-    value.has_host = false;
-  } else {
-    value.has_host = true;
-    value.host = src["host"].as<String>();
-  }
+  if (src["session_id"].isNull()) { err = "missing session_id"; return false; }
+  value.session_id = src["session_id"].as<String>();
   if (src["exhaustion_timeout_ms"].isNull()) {
     value.has_exhaustion_timeout_ms = false;
   } else {
@@ -608,8 +597,7 @@ inline bool fromJson(JsonObjectConst src, ListListenersParams& value, String& er
 struct Listener {
   String id{};
   String queue{};
-  String host{};
-  std::int64_t port{};
+  String session_id{};
   QueueMode mode{};
   std::int64_t failure_count{};
   bool active{};
@@ -620,8 +608,7 @@ struct Listener {
 inline bool toJson(JsonObject dest, const Listener& value, String& err) {
   dest["id"] = value.id;
   dest["queue"] = value.queue;
-  dest["host"] = value.host;
-  dest["port"] = value.port;
+  dest["session_id"] = value.session_id;
   if (!toJson(dest["mode"], value.mode, err)) return false;
   dest["failure_count"] = value.failure_count;
   dest["active"] = value.active;
@@ -636,10 +623,8 @@ inline bool fromJson(JsonObjectConst src, Listener& value, String& err) {
   value.id = src["id"].as<String>();
   if (src["queue"].isNull()) { err = "missing queue"; return false; }
   value.queue = src["queue"].as<String>();
-  if (src["host"].isNull()) { err = "missing host"; return false; }
-  value.host = src["host"].as<String>();
-  if (!src["port"].is<std::int64_t>() && !src["port"].is<int>()) { err = "missing port"; return false; }
-  value.port = src["port"].as<std::int64_t>();
+  if (src["session_id"].isNull()) { err = "missing session_id"; return false; }
+  value.session_id = src["session_id"].as<String>();
   if (!fromJson(src["mode"], value.mode, err)) return false;
   if (!src["failure_count"].is<std::int64_t>() && !src["failure_count"].is<int>()) { err = "missing failure_count"; return false; }
   value.failure_count = src["failure_count"].as<std::int64_t>();

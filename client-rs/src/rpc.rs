@@ -1,29 +1,33 @@
 //! Async TCP JSON-RPC client and push-event listener.
 
-use crate::endpoint::{airbus_endpoint, parse_endpoint};
+use crate::endpoint::{
+    airbus_endpoint, airbus_http_base, http_base_to_ws_url, normalize_http_base, parse_endpoint,
+    tcp_peer_from_http_base,
+};
 use crate::payloads::{
-    AddParams, AddResult, AttachListenerParams, AttachListenerResult, CreateQueueParams,
-    CreateQueueResult, DeleteQueueParams, DeleteQueueResult, DetachListenerParams,
+    AddParams, AddResult, AttachListenerParams, AttachListenerParamsSessionId, AttachListenerResult,
+    CreateQueueParams, CreateQueueResult, DeleteQueueParams, DeleteQueueResult, DetachListenerParams,
     DetachListenerParamsListenerId, DetachListenerResult, DuplexSide, ListListenersParams,
     ListListenersResult, ListQueuesResult, PeekEventsParams, PeekEventsResult, PingResult,
     PostEventParams, PostEventResult, QueueReadyParams, QueueReadyResult,
 };
 use crate::protocol::{self, OnEventDecode, ProtocolError, RpcError};
+use futures_util::{SinkExt, StreamExt};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::future::Future;
-use std::num::NonZeroU64;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
+use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 type EventCallback = Arc<
     dyn Fn(Value) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync,
@@ -265,17 +269,15 @@ impl Batch {
     }
 }
 
-/// Local push-listener handle returned by [`crate::Queue::attach`].
+/// WebSocket push-listener handle returned by [`crate::Queue::attach`].
 pub struct EventListener {
     client: RpcClient,
     queue: String,
-    host: Option<String>,
     exhaustion_timeout_ms: Option<u64>,
     max_retries: Option<u64>,
     max_events: Option<usize>,
     side: Option<DuplexSide>,
-    listener: Option<TcpListener>,
-    port: u16,
+    session_id: Option<String>,
     listener_id: Option<String>,
     task: Option<JoinHandle<()>>,
     stop: Arc<Notify>,
@@ -288,25 +290,17 @@ impl EventListener {
         Self {
             client,
             queue,
-            host: None,
             exhaustion_timeout_ms: None,
             max_retries: None,
             max_events: None,
             side: None,
-            listener: None,
-            port: 0,
+            session_id: None,
             listener_id: None,
             task: None,
             stop: Arc::new(Notify::new()),
             events: Arc::new(Mutex::new(VecDeque::new())),
             on_event: None,
         }
-    }
-
-    /// Pin the callback host registered with Airbus (skips auto-discovery).
-    pub(crate) fn host(mut self, host: impl Into<String>) -> Self {
-        self.host = Some(host.into());
-        self
     }
 
     pub(crate) fn exhaustion_timeout_ms(mut self, ms: u64) -> Self {
@@ -329,8 +323,8 @@ impl EventListener {
         self
     }
 
-    pub fn port(&self) -> u16 {
-        self.port
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
     }
 
     pub fn listener_id(&self) -> Option<&str> {
@@ -341,32 +335,38 @@ impl EventListener {
         self.events.lock().await.iter().cloned().collect()
     }
 
-    /// Bind, attach, and start accepting `on_event` deliveries.
-    ///
-    /// When [`Self::host`] was not set, resolves a routable listen host toward the
-    /// client's Airbus peer (see [`crate::endpoint::resolve_listen_host`]).
+    /// Open `/ws`, attach with `session_id`, and dispatch `on_event` frames.
     pub(crate) async fn start<F, Fut>(mut self, on_event: F) -> Result<Self, ClientError>
     where
         F: Fn(Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), String>> + Send + 'static,
     {
-        let host = crate::endpoint::resolve_listen_host(
-            &self.client.host,
-            self.client.port,
-            self.host.as_deref(),
-        )
-        .map_err(ClientError::Other)?;
-        self.host = Some(host.clone());
-
-        let listener = TcpListener::bind((host.as_str(), 0)).await?;
-        self.port = listener.local_addr()?.port();
-        self.listener = Some(listener);
+        let ws_url = self.client.ws_url()?;
+        let (mut ws, _) = connect_async(&ws_url)
+            .await
+            .map_err(|e| ClientError::Other(format!("websocket connect failed: {e}")))?;
+        let hello = match ws.next().await {
+            Some(Ok(Message::Text(t))) => t,
+            other => {
+                return Err(ClientError::Other(format!(
+                    "expected websocket hello text, got {other:?}"
+                )));
+            }
+        };
+        let hello_doc: Value = serde_json::from_str(&hello)?;
+        let session_id = hello_doc
+            .get("session_id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ClientError::Other(format!("invalid websocket hello: {hello_doc}")))?
+            .to_string();
+        self.session_id = Some(session_id.clone());
         self.on_event = Some(Arc::new(move |event| Box::pin(on_event(event))));
 
-        let port = NonZeroU64::new(u64::from(self.port))
-            .ok_or_else(|| ClientError::Other("listener port must be non-zero".into()))?;
         let queue = self
             .queue
+            .parse()
+            .map_err(|e: crate::payloads::error::ConversionError| ClientError::Other(e.to_string()))?;
+        let session_id_typed: AttachListenerParamsSessionId = session_id
             .parse()
             .map_err(|e: crate::payloads::error::ConversionError| ClientError::Other(e.to_string()))?;
 
@@ -374,8 +374,7 @@ impl EventListener {
             .client
             .attach_listener(&AttachListenerParams {
                 queue,
-                port,
-                host: Some(host),
+                session_id: session_id_typed,
                 exhaustion_timeout_ms: self.exhaustion_timeout_ms,
                 max_retries: self.max_retries,
                 side: self.side,
@@ -384,13 +383,12 @@ impl EventListener {
         {
             Ok(result) => result,
             Err(err) => {
-                self.close().await;
+                let _ = ws.close(None).await;
                 return Err(err);
             }
         };
         self.listener_id = Some(attach.listener_id.to_string());
 
-        let tcp = self.listener.take().expect("listener bound");
         let stop = Arc::clone(&self.stop);
         let events = Arc::clone(&self.events);
         let on_event = Arc::clone(self.on_event.as_ref().unwrap());
@@ -399,18 +397,10 @@ impl EventListener {
             loop {
                 tokio::select! {
                     _ = stop.notified() => break,
-                    accepted = tcp.accept() => {
-                        let Ok((mut stream, _)) = accepted else { continue };
-                        let mut buf = Vec::new();
-                        if stream.read_to_end(&mut buf).await.is_err() {
-                            continue;
-                        }
-                        let body = String::from_utf8_lossy(&buf);
-                        let body = body.trim();
-                        if body.is_empty() {
-                            continue;
-                        }
-                        let reply = match protocol::decode_on_event(body) {
+                    next = ws.next() => {
+                        let Some(Ok(msg)) = next else { break };
+                        let Message::Text(text) = msg else { continue };
+                        let reply = match protocol::decode_on_event(&text) {
                             OnEventDecode::Reply(reply) => reply,
                             OnEventDecode::Event(decoded) => {
                                 {
@@ -432,13 +422,15 @@ impl EventListener {
                             }
                         };
                         if let Some(response) = reply {
-                            let bytes = serde_json::to_vec(&response).unwrap_or_default();
-                            let _ = stream.write_all(&bytes).await;
-                            let _ = stream.shutdown().await;
+                            let bytes = serde_json::to_string(&response).unwrap_or_default();
+                            if ws.send(Message::Text(bytes.into())).await.is_err() {
+                                break;
+                            }
                         }
                     }
                 }
             }
+            let _ = ws.close(None).await;
         }));
 
         Ok(self)
@@ -458,7 +450,6 @@ impl EventListener {
             task.abort();
             let _ = task.await;
         }
-        self.listener = None;
     }
 }
 
@@ -476,6 +467,7 @@ pub struct RpcClient {
     pub host: String,
     pub port: u16,
     pub timeout: Duration,
+    pub http_base: Option<String>,
 }
 
 impl RpcClient {
@@ -484,15 +476,31 @@ impl RpcClient {
             host: host.into(),
             port,
             timeout: Duration::from_secs(2),
+            http_base: None,
         }
     }
 
+    pub fn with_http_base(mut self, http_base: impl Into<String>) -> Result<Self, ClientError> {
+        let base = normalize_http_base(&http_base.into()).map_err(ClientError::Other)?;
+        let (host, port) = tcp_peer_from_http_base(&base).map_err(ClientError::Other)?;
+        self.http_base = Some(base);
+        self.host = host;
+        self.port = port;
+        Ok(self)
+    }
+
     pub fn from_env() -> Result<Self, ClientError> {
+        if let Some(base) = airbus_http_base() {
+            return Self::new("127.0.0.1", 0).with_http_base(base);
+        }
         let (host, port) = airbus_endpoint().map_err(ClientError::Other)?;
         Ok(Self::new(host, port))
     }
 
     pub fn from_url(url: &str) -> Result<Self, ClientError> {
+        if url.starts_with("http://") || url.starts_with("https://") {
+            return Self::new("127.0.0.1", 0).with_http_base(url);
+        }
         let (host, port) = parse_endpoint(url).map_err(ClientError::Other)?;
         Ok(Self::new(host, port))
     }
@@ -500,6 +508,16 @@ impl RpcClient {
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    pub fn ws_url(&self) -> Result<String, ClientError> {
+        let base = self.http_base.as_ref().ok_or_else(|| {
+            ClientError::Other(
+                "WebSocket push requires an HTTP Airbus endpoint (http_base / AIRBUS_URL=http://…)"
+                    .into(),
+            )
+        })?;
+        http_base_to_ws_url(base).map_err(ClientError::Other)
     }
 
     pub fn batch(&self) -> Batch {
@@ -511,6 +529,9 @@ impl RpcClient {
     }
 
     pub async fn raw_text(&self, text: &str) -> Result<Option<Value>, ClientError> {
+        if self.http_base.is_some() {
+            return self.raw_http(text).await;
+        }
         let connect = TcpStream::connect((self.host.as_str(), self.port));
         let mut stream = timeout(self.timeout, connect)
             .await
@@ -526,6 +547,52 @@ impl RpcClient {
         .map_err(|_| ClientError::Other("rpc timed out".into()))??;
 
         let body = String::from_utf8_lossy(&buf);
+        let body = body.trim();
+        if body.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(serde_json::from_str(body)?))
+        }
+    }
+
+    async fn raw_http(&self, text: &str) -> Result<Option<Value>, ClientError> {
+        let connect = TcpStream::connect((self.host.as_str(), self.port));
+        let mut stream = timeout(self.timeout, connect)
+            .await
+            .map_err(|_| ClientError::Other("connect timed out".into()))??;
+        let host_header = if self.port == 80 || self.port == 443 {
+            self.host.clone()
+        } else {
+            format!("{}:{}", self.host, self.port)
+        };
+        let mut req = format!(
+            "POST /rpc HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            text.len()
+        );
+        req.push_str(text);
+        let buf = timeout(self.timeout, async {
+            stream.write_all(req.as_bytes()).await?;
+            let _ = stream.shutdown().await;
+            let mut buf = Vec::new();
+            stream.read_to_end(&mut buf).await?;
+            Ok::<_, ClientError>(buf)
+        })
+        .await
+        .map_err(|_| ClientError::Other("rpc timed out".into()))??;
+        let raw = String::from_utf8_lossy(&buf);
+        let Some((head, body)) = raw.split_once("\r\n\r\n") else {
+            let body = raw.trim();
+            if body.is_empty() {
+                return Ok(None);
+            }
+            return Ok(Some(serde_json::from_str(body)?));
+        };
+        if !head.contains("200") && !head.contains("204") {
+            return Err(ClientError::Other(format!(
+                "HTTP RPC failed: {}",
+                head.lines().next().unwrap_or(head)
+            )));
+        }
         let body = body.trim();
         if body.is_empty() {
             Ok(None)

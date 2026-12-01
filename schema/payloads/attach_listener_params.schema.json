@@ -4,18 +4,15 @@
   "title": "AttachListenerParams",
   "type": "object",
   "additionalProperties": false,
-  "required": ["queue", "port"],
+  "required": ["queue", "session_id"],
   "properties": {
     "queue": {
       "$ref": "common.schema.json#/$defs/QueueName"
     },
-    "port": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 65535
-    },
-    "host": {
-      "type": "string"
+    "session_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "WebSocket session id from GET /ws hello; daemon pushes on_event on that session"
     },
     "exhaustion_timeout_ms": {
       "type": "integer",
