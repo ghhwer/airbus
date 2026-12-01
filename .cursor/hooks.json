@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "stop": [
+      {
+        "command": "/home/ghhwer/.local/share/uv/tools/omnigent/bin/python3 -I -m omnigent.harnesses.cursor_native.usage record-usage --bridge-dir /tmp/omnigent-1000/cursor-native/13b57b16b47e62cbc267b8d5d8ed5498"
+      }
+    ]
+  },
+  "version": 1
+}
