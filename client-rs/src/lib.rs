@@ -11,6 +11,7 @@ pub mod binary;
 pub mod client;
 pub mod config;
 pub mod endpoint;
+mod methods;
 pub mod payloads;
 pub mod protocol;
 pub mod queue;

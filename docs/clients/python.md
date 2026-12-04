@@ -138,6 +138,7 @@ Requires an `airbus` binary on `AIRBUS_BIN` (default `out/airbus` after `make bu
 | ------ | ---- |
 | `airbus_client` | Public: `Client`, `Queue`, `configure`, modes, `start_server` |
 | `airbus_client.payloads` | Generated `*Params` / `*Result` |
+| `airbus_client.methods` | Generated OpenRPC stubs (mixed into internal `RpcClient`) |
 | `rpc` / `protocol` / `endpoint` / `ws` | SDK internals (not app API) |
 
 Package README: [`client-py/README.md`](../../client-py/README.md).

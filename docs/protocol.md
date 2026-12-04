@@ -31,6 +31,8 @@ Enforced by `make lint-protocol` (and documented for contributors in CONTRIBUTIN
 2. **Never edit generated code**:
    - Rust: `src/proto/payloads.rs`, `client-rs/src/payloads.rs` (typify)
    - Python: `client-py/src/airbus_client/payloads.py` (datamodel-code-generator)
+   - Client RPC method stubs: `client-rs/src/methods.rs`,
+     `client-py/src/airbus_client/methods.py` (from `schema/openrpc.json`)
 3. **Envelope isolation** — construct/inspect `jsonrpc` / `id` / `method` / `params` /
    `result` / `error` only in:
    - Daemon: `src/proto/rpc.rs`
@@ -47,4 +49,6 @@ Enforced by `make lint-protocol` (and documented for contributors in CONTRIBUTIN
 
 ```bash
 make generate
+# payloads: typify + datamodel-codegen
+# client methods: scripts/generate_client_methods.py ← openrpc.json
 ```

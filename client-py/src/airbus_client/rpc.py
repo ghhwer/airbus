@@ -7,32 +7,15 @@ import urllib.request
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextvars import ContextVar, Token
-from functools import partial
 from typing import Any, Generic, TypeVar
 
 from airbus_client import protocol as proto
+from airbus_client.methods import GeneratedRpcMethods
 from airbus_client.payloads import (
-    AddParams,
-    AddResult,
     AttachListenerParams,
     AttachListenerResult,
-    CreateQueueParams,
-    CreateQueueResult,
-    DeleteQueueParams,
-    DeleteQueueResult,
     DetachListenerParams,
-    DetachListenerResult,
     DuplexSide,
-    ListListenersParams,
-    ListListenersResult,
-    ListQueuesResult,
-    PeekEventsParams,
-    PeekEventsResult,
-    PingResult,
-    PostEventParams,
-    PostEventResult,
-    QueueReadyParams,
-    QueueReadyResult,
 )
 from airbus_client.protocol import RpcError
 from airbus_client.ws import WebSocketClient, WebSocketError, http_base_to_ws_url
@@ -263,7 +246,7 @@ class EventListener:
         self.close()
 
 
-class RpcClient:
+class RpcClient(GeneratedRpcMethods):
     """Internal HTTP JSON-RPC + WS URL helper. Prefer public ``Client`` / ``Queue``."""
 
     def __init__(
@@ -337,83 +320,6 @@ class RpcClient:
         request = proto.request(method, params)
         if self._raw(request) is not None:
             raise AssertionError("JSON-RPC notification must not produce a response")
-
-    def ping(self) -> PingResult | Pending[PingResult]:
-        return self._invoke("ping", None, partial(proto.decode_result, "ping", PingResult))
-
-    def add(self, params: AddParams) -> AddResult | Pending[AddResult]:
-        return self._invoke("add", params, partial(proto.decode_result, "add", AddResult))
-
-    def create_queue(
-        self, params: CreateQueueParams
-    ) -> CreateQueueResult | Pending[CreateQueueResult]:
-        return self._invoke(
-            "create_queue",
-            params,
-            partial(proto.decode_result, "create_queue", CreateQueueResult),
-        )
-
-    def delete_queue(
-        self, params: DeleteQueueParams
-    ) -> DeleteQueueResult | Pending[DeleteQueueResult]:
-        return self._invoke(
-            "delete_queue",
-            params,
-            partial(proto.decode_result, "delete_queue", DeleteQueueResult),
-        )
-
-    def post_event(self, params: PostEventParams) -> PostEventResult | Pending[PostEventResult]:
-        return self._invoke(
-            "post_event", params, partial(proto.decode_result, "post_event", PostEventResult)
-        )
-
-    def list_queues(self) -> ListQueuesResult | Pending[ListQueuesResult]:
-        return self._invoke(
-            "list_queues", None, partial(proto.decode_result, "list_queues", ListQueuesResult)
-        )
-
-    def peek_events(self, params: PeekEventsParams) -> PeekEventsResult | Pending[PeekEventsResult]:
-        return self._invoke(
-            "peek_events",
-            params,
-            partial(proto.decode_result, "peek_events", PeekEventsResult),
-        )
-
-    def attach_listener(
-        self, params: AttachListenerParams
-    ) -> AttachListenerResult | Pending[AttachListenerResult]:
-        return self._invoke(
-            "attach_listener",
-            params,
-            partial(proto.decode_result, "attach_listener", AttachListenerResult),
-        )
-
-    def detach_listener(
-        self, params: DetachListenerParams
-    ) -> DetachListenerResult | Pending[DetachListenerResult]:
-        return self._invoke(
-            "detach_listener",
-            params,
-            partial(proto.decode_result, "detach_listener", DetachListenerResult),
-        )
-
-    def list_listeners(
-        self, params: ListListenersParams | None = None
-    ) -> ListListenersResult | Pending[ListListenersResult]:
-        return self._invoke(
-            "list_listeners",
-            params,
-            partial(proto.decode_result, "list_listeners", ListListenersResult),
-        )
-
-    def queue_ready(
-        self, params: QueueReadyParams
-    ) -> QueueReadyResult | Pending[QueueReadyResult]:
-        return self._invoke(
-            "queue_ready",
-            params,
-            partial(proto.decode_result, "queue_ready", QueueReadyResult),
-        )
 
     def _invoke(
         self,

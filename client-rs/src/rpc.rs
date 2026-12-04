@@ -3,11 +3,8 @@
 use crate::config::resolve_http_base;
 use crate::endpoint::{http_base_to_ws_url, normalize_http_base, tcp_peer_from_http_base};
 use crate::payloads::{
-    AddParams, AddResult, AttachListenerParams, AttachListenerParamsSessionId, AttachListenerResult,
-    CreateQueueParams, CreateQueueResult, DeleteQueueParams, DeleteQueueResult, DetachListenerParams,
-    DetachListenerParamsListenerId, DetachListenerResult, DuplexSide, ListListenersParams,
-    ListListenersResult, ListQueuesResult, PeekEventsParams, PeekEventsResult, PingResult,
-    PostEventParams, PostEventResult, QueueReadyParams, QueueReadyResult,
+    AttachListenerParams, AttachListenerParamsSessionId, DetachListenerParams,
+    DetachListenerParamsListenerId, DuplexSide,
 };
 use crate::protocol::{self, OnEventDecode, ProtocolError, RpcError};
 use futures_util::{SinkExt, StreamExt};
@@ -216,36 +213,8 @@ impl Batch {
         Ok(pending)
     }
 
-    pub fn ping(&mut self) -> Result<Pending<PingResult>, ClientError> {
-        self.enqueue_call("ping", None)
-    }
-
     pub fn notify_ping(&mut self) -> Result<(), ClientError> {
         self.enqueue_notify("ping", None)
-    }
-
-    pub fn create_queue(
-        &mut self,
-        params: &CreateQueueParams,
-    ) -> Result<Pending<CreateQueueResult>, ClientError> {
-        let wire = protocol::to_wire(params)?;
-        self.enqueue_call("create_queue", Some(wire))
-    }
-
-    pub fn post_event(
-        &mut self,
-        params: &PostEventParams,
-    ) -> Result<Pending<PostEventResult>, ClientError> {
-        let wire = protocol::to_wire(params)?;
-        self.enqueue_call("post_event", Some(wire))
-    }
-
-    pub fn peek_events(
-        &mut self,
-        params: &PeekEventsParams,
-    ) -> Result<Pending<PeekEventsResult>, ClientError> {
-        let wire = protocol::to_wire(params)?;
-        self.enqueue_call("peek_events", Some(wire))
     }
 
     pub async fn send(mut self) -> Result<(), ClientError> {
@@ -625,7 +594,11 @@ impl RpcClient {
         Ok(())
     }
 
-    async fn invoke<P, R>(&self, method: &str, params: Option<&P>) -> Result<R, ClientError>
+    pub(crate) async fn invoke<P, R>(
+        &self,
+        method: &str,
+        params: Option<&P>,
+    ) -> Result<R, ClientError>
     where
         P: Serialize,
         R: DeserializeOwned,
@@ -637,76 +610,5 @@ impl RpcClient {
         let response = self.call(method, wire, Value::from(1)).await?;
         let result = protocol::response_result(&response)?;
         Ok(protocol::decode_result(result)?)
-    }
-
-    pub async fn ping(&self) -> Result<PingResult, ClientError> {
-        self.invoke::<Value, _>("ping", None).await
-    }
-
-    pub async fn add(&self, params: AddParams) -> Result<AddResult, ClientError> {
-        self.invoke("add", Some(&params)).await
-    }
-
-    pub async fn create_queue(
-        &self,
-        params: &CreateQueueParams,
-    ) -> Result<CreateQueueResult, ClientError> {
-        self.invoke("create_queue", Some(params)).await
-    }
-
-    pub async fn delete_queue(
-        &self,
-        params: &DeleteQueueParams,
-    ) -> Result<DeleteQueueResult, ClientError> {
-        self.invoke("delete_queue", Some(params)).await
-    }
-
-    pub async fn post_event(
-        &self,
-        params: &PostEventParams,
-    ) -> Result<PostEventResult, ClientError> {
-        self.invoke("post_event", Some(params)).await
-    }
-
-    pub async fn list_queues(&self) -> Result<ListQueuesResult, ClientError> {
-        self.invoke::<Value, _>("list_queues", None).await
-    }
-
-    pub async fn peek_events(
-        &self,
-        params: &PeekEventsParams,
-    ) -> Result<PeekEventsResult, ClientError> {
-        self.invoke("peek_events", Some(params)).await
-    }
-
-    pub async fn attach_listener(
-        &self,
-        params: &AttachListenerParams,
-    ) -> Result<AttachListenerResult, ClientError> {
-        self.invoke("attach_listener", Some(params)).await
-    }
-
-    pub async fn detach_listener(
-        &self,
-        params: &DetachListenerParams,
-    ) -> Result<DetachListenerResult, ClientError> {
-        self.invoke("detach_listener", Some(params)).await
-    }
-
-    pub async fn list_listeners(
-        &self,
-        params: Option<&ListListenersParams>,
-    ) -> Result<ListListenersResult, ClientError> {
-        match params {
-            Some(p) => self.invoke("list_listeners", Some(p)).await,
-            None => self.invoke::<Value, _>("list_listeners", None).await,
-        }
-    }
-
-    pub async fn queue_ready(
-        &self,
-        params: &QueueReadyParams,
-    ) -> Result<QueueReadyResult, ClientError> {
-        self.invoke("queue_ready", Some(params)).await
     }
 }
