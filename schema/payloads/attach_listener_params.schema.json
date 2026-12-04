@@ -24,7 +24,7 @@
     },
     "side": {
       "$ref": "common.schema.json#/$defs/DuplexSide",
-      "description": "Listener side for full-duplex queues; required when mode is full-duplex, rejected otherwise"
+      "description": "Listener side (`a` or `b`) for full-duplex queues; required when mode is full-duplex, rejected otherwise. Meaning of each side is application-defined."
     }
   }
 }

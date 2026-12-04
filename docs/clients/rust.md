@@ -10,6 +10,10 @@ export AIRBUS_URL=http://127.0.0.1:9098
 Endpoint defaults: `AIRBUS_URL=http(s)://host[:port]`, or `AIRBUS_HOST` /
 `AIRBUS_PORT` as `http://host:port` (default `127.0.0.1:9098`).
 
+This SDK talks **plaintext** HTTP/WS (no native TLS). Point it at the daemon or at an
+in-cluster / post-termination hop (`http://…`). Edge TLS (Ingress / NGINX) stays outside
+the process; do not expect `https://` / `wss://` URLs to negotiate TLS yet.
+
 Push listeners open `GET /rpc/ws`, receive a `session_id`, and pass it to
 `attach_listener`. No dial-back / listen host is required.
 
@@ -71,28 +75,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-### Full-duplex (host ↔ device)
+### Full-duplex (`a` ↔ `b`)
+
+Sides are neutral labels — your application decides what each means.
 
 ```rust
 use airbus_client::{DuplexSide, Queue, QueueMode};
 use serde_json::{json, Map};
 
-let mut host = Queue::connect("link", QueueMode::FullDuplex, None)
+let mut side_a = Queue::connect("link", QueueMode::FullDuplex, None)
     .await?
-    .with_side(DuplexSide::Host);
-let mut device = Queue::connect("link", QueueMode::FullDuplex, None)
+    .with_side(DuplexSide::A);
+let mut side_b = Queue::connect("link", QueueMode::FullDuplex, None)
     .await?
-    .with_side(DuplexSide::Device);
+    .with_side(DuplexSide::B);
 
-host.attach(|e| async move { println!("host {e}"); Ok(()) }, Some(100), None, None)
+side_a.attach(|e| async move { println!("a {e}"); Ok(()) }, Some(100), None, None)
     .await?;
-device
-    .attach(|e| async move { println!("device {e}"); Ok(()) }, Some(100), None, None)
+side_b
+    .attach(|e| async move { println!("b {e}"); Ok(()) }, Some(100), None, None)
     .await?;
 
-let mut from_host = Map::new();
-from_host.insert("from".into(), json!("host"));
-host.post(from_host).await?;
+let mut from_a = Map::new();
+from_a.insert("from".into(), json!("a"));
+side_a.post(from_a).await?;
 ```
 
 `try_attach` returns `Ok(None)` when the queue was deleted under you. `post` returns

@@ -10,6 +10,9 @@ export AIRBUS_URL=http://127.0.0.1:9098
 Endpoint defaults: `AIRBUS_URL=http://host:9098`, or `AIRBUS_HOST` /
 `AIRBUS_PORT` as `http://host:port` (default `127.0.0.1:9098`).
 
+`https://` and `wss://` work via stdlib TLS when the URL points at a TLS-terminating edge
+(Ingress / NGINX). The daemon itself remains plain HTTP/WS.
+
 Push listeners open `GET /rpc/ws`, receive a `session_id`, and pass it to
 `attach_listener`. No dial-back / listen host is required.
 
@@ -52,19 +55,21 @@ q.close()  # detach + close WebSocket
 # or: with Queue("pipeline_jobs", mode=QueueMode.fifo) as q: ...
 ```
 
-### Full-duplex (host ↔ device)
+### Full-duplex (`a` ↔ `b`)
+
+Sides are neutral labels — your application decides what each means.
 
 ```python
 from airbus_client import DuplexSide, Queue, QueueMode
 
-host = Queue("link", mode=QueueMode.full_duplex, side=DuplexSide.host)
-device = Queue("link", mode=QueueMode.full_duplex, side=DuplexSide.device)
+side_a = Queue("link", mode=QueueMode.full_duplex, side=DuplexSide.a)
+side_b = Queue("link", mode=QueueMode.full_duplex, side=DuplexSide.b)
 
-host.attach(lambda e: print("host got", e["event"]))
-device.attach(lambda e: print("device got", e["event"]))
+side_a.attach(lambda e: print("a got", e["event"]))
+side_b.attach(lambda e: print("b got", e["event"]))
 
-host.post({"from": "host"})    # → device
-device.post({"from": "device"})  # → host
+side_a.post({"from": "a"})  # → b
+side_b.post({"from": "b"})  # → a
 ```
 
 `try_attach` / `post` return `None` / `False` when the queue was deleted under you.

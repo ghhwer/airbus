@@ -87,6 +87,7 @@ After tagging `v*`:
 | `AIRBUS_BIN` | `out/airbus` | Binary for tests / `start_server` |
 | `AIRBUS_HTTP_URL` | `0.0.0.0:9098` | HTTP listener (`make run`) |
 | `AIRBUS_RESOURCES` | `resources/ui` | Static UI assets |
+| `AIRBUS_MAX_RPC_BODY_BYTES` | `1048576` (1 MiB) | Cap for `POST /rpc` request bodies |
 
 ## Deeper reading
 

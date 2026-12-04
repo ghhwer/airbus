@@ -29,7 +29,13 @@ docker run --rm -p 9098:9098 ghcr.io/ghhwer/airbus:latest
 # AIRBUS_URL=http://127.0.0.1:9098 — UI + /rpc + /rpc/ws
 ```
 
-Kubernetes / Ingress: expose the HTTP port only; terminate TLS so clients use `https` /
-`wss`. Enable WebSocket upgrade on the Ingress (standard for most controllers).
+Kubernetes / Ingress: expose the HTTP port only; terminate TLS at the edge (NGINX /
+Ingress / similar) so external clients use `https` / `wss`, then forward plaintext to the
+daemon. Enable WebSocket upgrade on the Ingress (standard for most controllers).
+
+- **Python** SDK: `https` RPC and `wss` push work via stdlib TLS when pointed at that edge.
+- **Rust** SDK: plaintext TCP only today — prefer in-cluster / post-termination
+  `http://…` / `ws://…` (or a local sidecar). `https://` URL parsing is accepted for
+  symmetry with env docs, but the client does not wrap TLS yet.
 
 From this repo (contributors): see [CONTRIBUTING.md](../../CONTRIBUTING.md).

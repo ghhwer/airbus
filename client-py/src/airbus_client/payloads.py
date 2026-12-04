@@ -22,8 +22,8 @@ class DispatchStrategy(StrEnum):
 
 
 class DuplexSide(StrEnum):
-    host = 'host'
-    device = 'device'
+    a = 'a'
+    b = 'b'
 
 
 @dataclass

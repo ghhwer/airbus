@@ -52,8 +52,8 @@ impl ModePolicy {
         match self {
             Self::Broadcast | Self::Fifo { .. } => true,
             Self::FullDuplex => {
-                queue.listener_for_side(DuplexSide::Host).is_some()
-                    && queue.listener_for_side(DuplexSide::Device).is_some()
+                queue.listener_for_side(DuplexSide::A).is_some()
+                    && queue.listener_for_side(DuplexSide::B).is_some()
             }
         }
     }

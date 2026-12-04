@@ -12,9 +12,19 @@ use std::time::Duration;
 use tungstenite::accept;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// Default cap for `POST /rpc` bodies (`AIRBUS_MAX_RPC_BODY_BYTES` overrides).
+const DEFAULT_MAX_RPC_BODY_BYTES: usize = 1 * 1024 * 1024;
 
 type HttpHeader = (String, String);
 type ParsedHttpRequest = (String, String, Vec<HttpHeader>);
+
+fn max_rpc_body_bytes() -> usize {
+    std::env::var("AIRBUS_MAX_RPC_BODY_BYTES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(DEFAULT_MAX_RPC_BODY_BYTES)
+}
 
 /// Bytes already read + remaining stream, so tungstenite can finish a WS handshake.
 struct PrefixedStream {
@@ -140,6 +150,20 @@ fn handle_connection(
         .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
         .and_then(|(_, v)| v.trim().parse().ok())
         .unwrap_or(0usize);
+
+    let max_body = max_rpc_body_bytes();
+    if content_length > max_body {
+        let response = http_response(
+            413,
+            "Payload Too Large",
+            "text/plain; charset=utf-8",
+            format!("request body exceeds {max_body} bytes\n").as_bytes(),
+        );
+        stream
+            .write_all(&response)
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
 
     let mut body = buffered[header_end..].to_vec();
     let mut chunk = [0u8; 4096];
@@ -371,4 +395,30 @@ where
         body: body.to_vec(),
     };
     dispatch(&request, resources, &on_rpc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_rpc_body_bytes_defaults_and_env() {
+        let prev = std::env::var_os("AIRBUS_MAX_RPC_BODY_BYTES");
+        std::env::remove_var("AIRBUS_MAX_RPC_BODY_BYTES");
+        assert_eq!(max_rpc_body_bytes(), DEFAULT_MAX_RPC_BODY_BYTES);
+
+        std::env::set_var("AIRBUS_MAX_RPC_BODY_BYTES", "4096");
+        assert_eq!(max_rpc_body_bytes(), 4096);
+
+        std::env::set_var("AIRBUS_MAX_RPC_BODY_BYTES", "0");
+        assert_eq!(max_rpc_body_bytes(), DEFAULT_MAX_RPC_BODY_BYTES);
+
+        std::env::set_var("AIRBUS_MAX_RPC_BODY_BYTES", "nope");
+        assert_eq!(max_rpc_body_bytes(), DEFAULT_MAX_RPC_BODY_BYTES);
+
+        match prev {
+            Some(v) => std::env::set_var("AIRBUS_MAX_RPC_BODY_BYTES", v),
+            None => std::env::remove_var("AIRBUS_MAX_RPC_BODY_BYTES"),
+        }
+    }
 }

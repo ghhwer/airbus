@@ -6,6 +6,7 @@ import base64
 import hashlib
 import os
 import socket
+import ssl
 import struct
 from typing import Any
 from urllib.parse import urlparse
@@ -27,19 +28,22 @@ class WebSocketClient:
         parsed = urlparse(url)
         if parsed.scheme not in ("ws", "wss"):
             raise WebSocketError(f"unsupported websocket url: {url!r}")
-        if parsed.scheme == "wss":
-            raise WebSocketError("wss requires TLS termination at a proxy; use ws:// to the daemon")
         host = parsed.hostname or "127.0.0.1"
-        port = parsed.port or 80
+        port = parsed.port or (443 if parsed.scheme == "wss" else 80)
         path = parsed.path or "/"
         if parsed.query:
             path = f"{path}?{parsed.query}"
 
         sock = socket.create_connection((host, port), timeout=timeout)
+        if parsed.scheme == "wss":
+            ctx = ssl.create_default_context()
+            sock = ctx.wrap_socket(sock, server_hostname=host)
+        default_port = 443 if parsed.scheme == "wss" else 80
+        host_header = host if port == default_port else f"{host}:{port}"
         key = base64.b64encode(os.urandom(16)).decode()
         req = (
             f"GET {path} HTTP/1.1\r\n"
-            f"Host: {host}:{port}\r\n"
+            f"Host: {host_header}\r\n"
             "Upgrade: websocket\r\n"
             "Connection: Upgrade\r\n"
             f"Sec-WebSocket-Key: {key}\r\n"

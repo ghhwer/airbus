@@ -636,7 +636,7 @@ fn broadcast_detach_releases_pending_delivery_without_adding_late_listeners() {
     let first = generate_uuidv7();
     let second = generate_uuidv7();
     let late = generate_uuidv7();
-    // Distinct host:port — same address replaces under crash-recovery attach policy.
+    // Distinct session — same session_id replaces under crash-recovery attach policy.
     for (id, _port) in [(first, 12345), (second, 12346)] {
         queue
             .attach_listener(ListenerRegistration::new(
@@ -924,24 +924,24 @@ fn full_duplex_requires_side_and_cross_routes() {
                 None))
         .is_err());
 
-    let host_id = generate_uuidv7();
+    let side_a_id = generate_uuidv7();
     queue
         .attach_listener(ListenerRegistration::new(
-                host_id,
-                format!("session-{}", host_id),
+                side_a_id,
+                format!("session-{}", side_a_id),
                 3,
                 Duration::from_secs(10),
-                Some(DuplexSide::Host),
+                Some(DuplexSide::A),
         ))
         .unwrap();
-    // Same host reattaches/replaces; exclusivity is against a different host.
+    // Same side reattaches/replaces; exclusivity is against a different side session.
     assert!(queue
         .attach_listener(ListenerRegistration::new(
                 generate_uuidv7(),
                 format!("session-{}", generate_uuidv7()),
                 3,
                 Duration::from_secs(10),
-                Some(DuplexSide::Host),
+                Some(DuplexSide::A),
         ))
         .is_err());
 
@@ -951,17 +951,17 @@ fn full_duplex_requires_side_and_cross_routes() {
                 format!("session-{}", generate_uuidv7()),
                 3,
                 Duration::from_secs(10),
-                Some(DuplexSide::Device),
+                Some(DuplexSide::B),
         ))
         .unwrap();
 
     let event_id = generate_uuidv7();
     queue
-        .publish(event_id, json!({"ping": true}), Some(DuplexSide::Host))
+        .publish(event_id, json!({"ping": true}), Some(DuplexSide::A))
         .unwrap();
     let ready = queue.first_duplex_event_ready().unwrap();
     assert_eq!(ready.0, event_id);
-    assert_eq!(ready.2, DuplexSide::Device);
+    assert_eq!(ready.2, DuplexSide::B);
 }
 
 #[test]
@@ -1027,7 +1027,7 @@ fn full_duplex_app_service_rejects_invalid_side_usage() {
     let sided: AttachListenerParams = decode_params(&json!({
         "queue": "plain",
         "session_id": session2,
-        "side": "host",
+        "side": "a",
     }))
     .unwrap();
     assert!(app.attach_listener(sided).is_err());
@@ -1143,45 +1143,45 @@ fn full_duplex_allows_reattach_same_address() {
     use std::time::Duration;
 
     let mut queue = Queue::new(QueueMode::FullDuplex, DispatchStrategy::RoundRobin);
-    let old_host = generate_uuidv7();
-    let host_session = "sess-host".to_string();
-    let device_session = "sess-device".to_string();
+    let old_a = generate_uuidv7();
+    let side_a_session = "sess-a".to_string();
+    let side_b_session = "sess-b".to_string();
     queue
         .attach_listener(ListenerRegistration::new(
-            old_host,
-            host_session.clone(),
+            old_a,
+            side_a_session.clone(),
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Host),
+            Some(DuplexSide::A),
         ))
         .unwrap();
     queue
         .attach_listener(ListenerRegistration::new(
             generate_uuidv7(),
-            device_session,
+            side_b_session,
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Device),
+            Some(DuplexSide::B),
         ))
         .unwrap();
 
-    let new_host = generate_uuidv7();
+    let new_a = generate_uuidv7();
     queue
         .attach_listener(ListenerRegistration::new(
-            new_host,
-            host_session,
+            new_a,
+            side_a_session,
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Host),
+            Some(DuplexSide::A),
         ))
         .unwrap();
 
     assert_eq!(queue.listener_count(), 2);
     assert_eq!(
-        queue.listener_for_side(DuplexSide::Host).unwrap().id,
-        new_host
+        queue.listener_for_side(DuplexSide::A).unwrap().id,
+        new_a
     );
-    assert!(queue.listener_for_side(DuplexSide::Device).is_some());
+    assert!(queue.listener_for_side(DuplexSide::B).is_some());
 }
 
 #[test]
@@ -1194,29 +1194,29 @@ fn full_duplex_rejects_second_session_on_same_side() {
     queue
         .attach_listener(ListenerRegistration::new(
             generate_uuidv7(),
-            "sess-host".into(),
+            "sess-a".into(),
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Host),
+            Some(DuplexSide::A),
         ))
         .unwrap();
     queue
         .attach_listener(ListenerRegistration::new(
             generate_uuidv7(),
-            "sess-device".into(),
+            "sess-b".into(),
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Device),
+            Some(DuplexSide::B),
         ))
         .unwrap();
 
     assert!(queue
         .attach_listener(ListenerRegistration::new(
             generate_uuidv7(),
-            "sess-host-other".into(),
+            "sess-a-other".into(),
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Host),
+            Some(DuplexSide::A),
         ))
         .is_err());
 }
@@ -1277,12 +1277,12 @@ fn full_duplex_buffers_until_peer_attaches() {
                 format!("session-{}", generate_uuidv7()),
                 3,
                 Duration::from_secs(10),
-                Some(DuplexSide::Host),
+                Some(DuplexSide::A),
         ))
         .unwrap();
     let event_id = generate_uuidv7();
     queue
-        .publish(event_id, json!({"hello": true}), Some(DuplexSide::Host))
+        .publish(event_id, json!({"hello": true}), Some(DuplexSide::A))
         .unwrap();
     assert!(queue.first_duplex_event_ready().is_none());
     assert_eq!(queue.depth(), 1);
@@ -1293,7 +1293,7 @@ fn full_duplex_buffers_until_peer_attaches() {
                 format!("session-{}", generate_uuidv7()),
                 3,
                 Duration::from_secs(10),
-                Some(DuplexSide::Device),
+                Some(DuplexSide::B),
         ))
         .unwrap();
     assert_eq!(queue.first_duplex_event_ready().unwrap().0, event_id);
@@ -1321,13 +1321,13 @@ fn queue_ready_missing_fifo_broadcast_and_duplex() {
     let not_ready: QueueReadyParams = decode_params(&json!({ "queue": duplex_name })).unwrap();
     assert!(!app.queue_ready(not_ready).ready);
 
-    let host_session = app.sessions().spawn_auto_ack_session();
-    let device_session = app.sessions().spawn_auto_ack_session();
+    let side_a_session = app.sessions().spawn_auto_ack_session();
+    let side_b_session = app.sessions().spawn_auto_ack_session();
 
     app.attach_listener(decode_params(&json!({
         "queue": duplex_name,
-        "session_id": host_session,
-        "side": "host"
+        "session_id": side_a_session,
+        "side": "a"
     }))
     .unwrap())
     .unwrap();
@@ -1336,8 +1336,8 @@ fn queue_ready_missing_fifo_broadcast_and_duplex() {
 
     app.attach_listener(decode_params(&json!({
         "queue": duplex_name,
-        "session_id": device_session,
-        "side": "device"
+        "session_id": side_b_session,
+        "side": "b"
     }))
     .unwrap())
     .unwrap();

@@ -46,7 +46,7 @@ These are **two different knobs**. Do not confuse them:
 
 | Concept               | Wire field          | What it controls                                                                                 |
 | --------------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
-| **Queue mode**        | `mode`              | How events are routed (fan-out, competing consumer, or host↔device). Set once at `create_queue`. |
+| **Queue mode**        | `mode`              | How events are routed (fan-out, competing consumer, or two-sided cross-route). Set once at `create_queue`. |
 | **Dispatch strategy** | `dispatch_strategy` | How a **fifo** queue picks among multiple listeners. **Fifo only.**                              |
 
 
@@ -71,8 +71,9 @@ Listener 1  Listener 2  Listener 3                  one listener
 
 Full-duplex (cross-route)
 ─────────────────────────
-  host listener  <──events──>  device listener
-  (exactly one per side; `side` required on attach/post)
+  side `a` listener  <──events──>  side `b` listener
+  (exactly one per side; `side` required on attach/post;
+   apps decide what `a`/`b` mean)
 ```
 
 
@@ -94,10 +95,10 @@ Full-duplex (cross-route)
 
 #### 3. `full-duplex`
 
-- **Semantics**: Exactly one `host` and one `device` listener; each event is delivered only to the **opposite** side of the publisher.
-- `side`: Required on `attach_listener` / `post_event` (`host` or `device`); rejected on other modes.
+- **Semantics**: Exactly one `a` and one `b` listener; each event is delivered only to the **opposite** side of the publisher.
+- `side`: Required on `attach_listener` / `post_event` (`a` or `b`); rejected on other modes. Labels are neutral — the application decides what each side means.
 - `dispatch_strategy`: Must not be set. Exclusivity is always one listener per side (not controlled by strategy). Reattaching with the same `session_id` on a side replaces the stale registration.
-- **Use cases**: Agent ↔ server terminal buses (e.g. IFT remote clients).
+- **Use cases**: Any two-party bus (controller↔agent, service↔service, etc.).
 
 ### Queue readiness (`queue_ready`)
 
@@ -107,7 +108,7 @@ Mode-aware readiness is decided by the engine (not re-implemented in clients):
 | Mode                 | `ready` when                                                 |
 | -------------------- | ------------------------------------------------------------ |
 | `fifo` / `broadcast` | Queue exists                                                 |
-| `full-duplex`        | Queue exists and both host and device listeners are attached |
+| `full-duplex`        | Queue exists and both `a` and `b` listeners are attached |
 
 
 Missing queues return `{ ready: false }` (not an error). Preferred client API: `Queue.is_ready()`. Result shape: `[queue_ready_result.schema.json](../schema/payloads/queue_ready_result.schema.json)`.
@@ -154,7 +155,7 @@ res = client.attach_listener(
         exhaustion_timeout_ms=15000,
     )
 )
-listener_id = res.listener_id.root
+listener_id = res.listener_id
 ```
 
 ### 2. The `on_event` Callback
@@ -215,7 +216,7 @@ from airbus_client.payloads import PeekEventsParams
 
 peek = client.peek_events(PeekEventsParams(queue="pipeline_jobs", count=5))
 for item in peek.events:
-    print(f"Event {item.id.root}: {item.event.root}")
+    print(f"Event {item.id}: {item.event}")
 ```
 
 The debug UI uses the same call to show live queue state without disrupting active consumers.

@@ -6,8 +6,8 @@ Easy to implement with typed clients for **Python** and **async Rust**.
 
 Example use-cases:
 
-- An agent and a control plane exchanging commands/telemetry on a `full-duplex` queue
-  (one `host` side, one `device` side)
+- Two peers exchanging commands/telemetry on a `full-duplex` queue
+  (sides `a` and `b` — your app decides what each means)
 - A few local workers competing for jobs on a `fifo` queue
 - Service fan-out (`broadcast`) to several listeners on the same network or machine
 
@@ -22,8 +22,8 @@ Example use-cases:
   - fan-out (`broadcast`)
   - competing workers
   (`fifo`)
-  - host↔device cross-route (`full-duplex`)
-- Push delivery to listeners (daemon dials your port with `on_event` + ack),
+  - two-sided cross-route (`full-duplex`, sides `a`/`b`)
+- Push delivery to listeners over WebSocket (`on_event` + ack),
 retries / timeouts, non-destructive `peek_events`
 - The same contract from Python or Rust
 - A browser debug UI on `:9098`

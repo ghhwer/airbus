@@ -21,7 +21,7 @@
 1. Named queues with three modes ([Queues & Dispatch](queues-and-dispatch.md)):
   - `broadcast` — every listener gets every event
   - `fifo` — one listener per event; optional `round_robin` / `single_node`
-  - `full-duplex` — host ↔ device cross-route (`side` required)
+  - `full-duplex` — two-sided cross-route (`side` `a`/`b`; app-defined meaning)
 2. UUIDv7 event IDs (time-ordered)
 3. Push `on_event` delivery over WebSocket with acks, retries, timeouts
 4. Non-destructive `peek_events`
@@ -57,6 +57,7 @@ Build/run from this repo: [CONTRIBUTING.md](../CONTRIBUTING.md).
 | `AIRBUS_URL`                  | `http://127.0.0.1:9098`     | Client HTTP base                             |
 | `AIRBUS_HOST` / `AIRBUS_PORT` | `127.0.0.1` / `9098`        | Fallback when `AIRBUS_URL` unset             |
 | `AIRBUS_BIN`                  | `out/airbus`                | Binary for tests / helpers (dev)             |
+| `AIRBUS_MAX_RPC_BODY_BYTES`   | `1048576` (1 MiB)           | Daemon cap for `POST /rpc` request bodies    |
 
 
 ## More docs

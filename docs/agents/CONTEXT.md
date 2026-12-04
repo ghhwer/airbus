@@ -14,7 +14,7 @@ schema-backed methods, clients for Python and async Rust.
 | Need                                                        | Prefer Airbus?        | Prefer something else          |
 | ----------------------------------------------------------- | --------------------- | ------------------------------ |
 | Shared queues on one host / lab / small service             | Yes                   | —                              |
-| Fan-out, competing workers, or host↔device duplex           | Yes (three modes)     | —                              |
+| Fan-out, competing workers, or two-sided duplex             | Yes (three modes)     | —                              |
 | Durable log, partitions, multi-DC, consumer groups at scale | No                    | Kafka, Pulsar, NATS JetStream  |
 | Disk-backed broker, AMQP, cloud managed queues              | No                    | RabbitMQ, SQS, cloud pubs/subs |
 | Cache + streams as a data plane                             | No                    | Redis / Redis Streams          |
@@ -31,11 +31,13 @@ of it. Not an enterprise ops product.
 2. **RPC** — HTTP `:9098` UI + `POST /rpc` + `GET /rpc/ws`.
 3. **Clients** — `pip install airbus-client`, `cargo add airbus-client`.
 4. **Queue modes** — `broadcast` (fan-out), `fifo` (+ optional
-  `round_robin` / `single_node`), `full-duplex` (host/device sides).
+  `round_robin` / `single_node`), `full-duplex` (sides `a`/`b`).
 5. **Push listeners** — client opens `GET /rpc/ws`, gets `session_id`, attaches; daemon
   pushes `on_event` on that WebSocket (no dial-back).
 
-Endpoint env: `AIRBUS_URL=http://host:9098` (or `https://…` behind Ingress).
+Endpoint env: `AIRBUS_URL=http://host:9098` (or `https://…` at a TLS-terminating
+edge). Python SDK supports `https`/`wss`; Rust SDK is plaintext-only today — use
+`http://` to the daemon or post-termination hop.
 
 ## Minimal adopt path
 

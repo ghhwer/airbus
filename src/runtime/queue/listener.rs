@@ -11,7 +11,7 @@ pub struct ListenerRegistration {
     pub unreachable_since: Option<Instant>,
     pub max_retries: u64,
     pub exhaustion_timeout: Duration,
-    /// Set for full-duplex listeners (`host` / `device`).
+    /// Set for full-duplex listeners (`a` / `b`).
     pub side: Option<DuplexSide>,
 }
 

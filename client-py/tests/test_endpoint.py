@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock, patch
+
 import pytest
 
 from airbus_client import RpcClient
 from airbus_client.endpoint import airbus_http_base, airbus_url
-from airbus_client.ws import http_base_to_ws_url, normalize_http_base
+from airbus_client.ws import WebSocketClient, WebSocketError, http_base_to_ws_url, normalize_http_base
 
 
 def test_airbus_endpoint_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,3 +63,37 @@ def test_normalize_and_ws_helpers() -> None:
     assert normalize_http_base("http://127.0.0.1:9098/rpc") == "http://127.0.0.1:9098"
     assert http_base_to_ws_url("http://127.0.0.1:9098") == "ws://127.0.0.1:9098/rpc/ws"
     assert http_base_to_ws_url("https://prd.example") == "wss://prd.example/rpc/ws"
+
+
+def test_websocket_connect_wraps_tls_for_wss() -> None:
+    raw = MagicMock()
+    tls = MagicMock()
+    tls.recv.side_effect = [
+        (
+            b"HTTP/1.1 101 Switching Protocols\r\n"
+            b"Upgrade: websocket\r\n"
+            b"Connection: Upgrade\r\n"
+            b"Sec-WebSocket-Accept: unused\r\n"
+            b"\r\n"
+        ),
+    ]
+    ctx = MagicMock()
+    ctx.wrap_socket.return_value = tls
+
+    with (
+        patch("airbus_client.ws.socket.create_connection", return_value=raw) as connect,
+        patch("airbus_client.ws.ssl.create_default_context", return_value=ctx),
+    ):
+        client = WebSocketClient.connect("wss://queue.example/rpc/ws", timeout=1.0)
+
+    connect.assert_called_once_with(("queue.example", 443), timeout=1.0)
+    ctx.wrap_socket.assert_called_once_with(raw, server_hostname="queue.example")
+    sent = tls.sendall.call_args.args[0].decode()
+    assert "Host: queue.example\r\n" in sent
+    assert "GET /rpc/ws HTTP/1.1\r\n" in sent
+    client.close()
+
+
+def test_websocket_connect_rejects_non_ws_scheme() -> None:
+    with pytest.raises(WebSocketError, match="unsupported websocket url"):
+        WebSocketClient.connect("http://queue.example/rpc/ws")

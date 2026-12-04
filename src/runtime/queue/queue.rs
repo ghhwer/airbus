@@ -9,8 +9,8 @@ use std::time::Instant;
 
 pub fn opposite_side(side: DuplexSide) -> DuplexSide {
     match side {
-        DuplexSide::Host => DuplexSide::Device,
-        DuplexSide::Device => DuplexSide::Host,
+        DuplexSide::A => DuplexSide::B,
+        DuplexSide::B => DuplexSide::A,
     }
 }
 

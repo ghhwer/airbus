@@ -14,9 +14,11 @@ where envelope handling is allowed to live. Method names and payload shapes:
 | **HTTP** (RPC) | HTTP POST body (`application/json`) | `POST http://127.0.0.1:9098/rpc` |
 | **WebSocket** (push) | Text frames with JSON-RPC `on_event` | `ws://127.0.0.1:9098/rpc/ws` |
 
-Production and Kubernetes should expose the **HTTP** port only (Ingress terminates TLS as
-`https` / `wss`). Clients open `GET /rpc/ws`, receive `{"session_id":…}`, then call
-`attach_listener` with that `session_id`. The daemon pushes `on_event` on the same socket.
+The daemon itself speaks **plain** HTTP/WS only. Production and Kubernetes should expose
+the HTTP port behind an edge proxy (Ingress / NGINX / MetalLB+TLS) that terminates TLS as
+`https` / `wss` and forwards plaintext to `:9098`. Clients open `GET /rpc/ws`, receive
+`{"session_id":…}`, then call `attach_listener` with that `session_id`. The daemon pushes
+`on_event` on the same socket.
 
 ## Enforced Protocol Boundaries
 
