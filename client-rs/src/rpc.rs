@@ -422,7 +422,7 @@ impl EventListener {
                         };
                         if let Some(response) = reply {
                             let bytes = serde_json::to_string(&response).unwrap_or_default();
-                            if ws.send(Message::Text(bytes.into())).await.is_err() {
+                            if ws.send(Message::Text(bytes)).await.is_err() {
                                 break;
                             }
                         }
