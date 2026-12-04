@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
-import socket
 import threading
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextvars import ContextVar, Token
@@ -34,6 +35,7 @@ from airbus_client.payloads import (
     QueueReadyResult,
 )
 from airbus_client.protocol import RpcError
+from airbus_client.ws import WebSocketClient, WebSocketError, http_base_to_ws_url
 
 T = TypeVar("T")
 
@@ -144,7 +146,7 @@ class _BatchContext(AbstractContextManager["RpcClient"]):
 
 
 class EventListener:
-    """Local push-listener handle returned by ``Queue.attach`` (not constructed directly)."""
+    """WebSocket push-listener handle returned by ``Queue.attach``."""
 
     def __init__(
         self,
@@ -152,81 +154,67 @@ class EventListener:
         queue: str,
         on_event: Callable[[dict[str, Any]], Any],
         *,
-        host: str | None = None,
         exhaustion_timeout_ms: int | None = None,
         max_retries: int | None = None,
         max_events: int | None = None,
         side: DuplexSide | None = None,
     ) -> None:
-        from airbus_client.endpoint import resolve_listen_host
-
         self._client = client
         self._queue = queue
         self._on_event = on_event
-        self._host = resolve_listen_host(client.host, client.port, override=host)
         self._exhaustion_timeout_ms = exhaustion_timeout_ms
         self._max_retries = max_retries
         self._max_events = max_events
         self._side = side
 
-        self._server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self._server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self._server_sock.bind((self._host, 0))
-        self._server_sock.listen(128)
-        self._port: int = self._server_sock.getsockname()[1]
-
+        self._ws: WebSocketClient | None = None
         self._thread: threading.Thread | None = None
         self._running = False
         self._listener_id: str | None = None
+        self._session_id: str | None = None
         self.events: list[dict[str, Any]] = []
 
     @property
-    def port(self) -> int:
-        return self._port
+    def session_id(self) -> str | None:
+        return self._session_id
 
     @property
     def listener_id(self) -> str | None:
         return self._listener_id
 
-    def _serve(self) -> None:
-        self._server_sock.settimeout(0.2)
-        while self._running:
-            try:
-                conn, _ = self._server_sock.accept()
-            except TimeoutError:
-                continue
-            except OSError:
-                break
-
-            try:
-                chunks: list[bytes] = []
-                while True:
-                    chunk = conn.recv(4096)
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-                body = b"".join(chunks).decode().strip()
-                if body:
-                    response = proto.handle_event(body, self._receive_event)
-                    if response is not None:
-                        conn.sendall(json.dumps(response).encode())
-                    try:
-                        conn.shutdown(socket.SHUT_WR)
-                    except OSError:
-                        pass
-            except Exception:
-                pass
-            finally:
-                conn.close()
-
     def _receive_event(self, event: dict[str, Any]) -> None:
         if self._max_events is not None and len(self.events) >= self._max_events:
-            self.events.pop(0)  # drop the oldest event
-        # Add the new event to the end of the list
+            self.events.pop(0)
         self.events.append(event)
         self._on_event(event)
 
+    def _serve(self) -> None:
+        assert self._ws is not None
+        self._ws.settimeout(0.5)
+        while self._running:
+            try:
+                text = self._ws.recv_text()
+            except TimeoutError:
+                continue
+            except (WebSocketError, OSError):
+                break
+            response = proto.handle_event(text, self._receive_event)
+            if response is not None:
+                try:
+                    self._ws.send_text(json.dumps(response))
+                except OSError:
+                    break
+
     def start(self) -> EventListener:
+        ws_url = self._client.ws_url()
+        self._ws = WebSocketClient.connect(ws_url, timeout=self._client.timeout)
+        hello = json.loads(self._ws.recv_text())
+        session_id = hello.get("session_id")
+        if not isinstance(session_id, str) or not session_id:
+            self.close()
+            raise RuntimeError(f"invalid websocket hello: {hello!r}")
+        self._session_id = session_id
+
         self._running = True
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
@@ -235,8 +223,7 @@ class EventListener:
             result = self._client.attach_listener(
                 AttachListenerParams(
                     queue=self._queue,
-                    port=self._port,
-                    host=self._host,
+                    session_id=session_id,
                     exhaustion_timeout_ms=self._exhaustion_timeout_ms,
                     max_retries=self._max_retries,
                     side=self._side,
@@ -250,7 +237,7 @@ class EventListener:
         return self
 
     def close(self) -> None:
-        if not self._running:
+        if not self._running and self._ws is None:
             return
         self._running = False
         if self._listener_id is not None:
@@ -259,10 +246,12 @@ class EventListener:
             except Exception:
                 pass
             self._listener_id = None
-        try:
-            self._server_sock.close()
-        except OSError:
-            pass
+        if self._ws is not None:
+            try:
+                self._ws.close()
+            except OSError:
+                pass
+            self._ws = None
         if self._thread is not None:
             self._thread.join(timeout=1.0)
             self._thread = None
@@ -275,43 +264,55 @@ class EventListener:
 
 
 class RpcClient:
+    """Internal HTTP JSON-RPC + WS URL helper. Prefer public ``Client`` / ``Queue``."""
+
     def __init__(
         self,
-        host: str | None = None,
-        port: int | None = None,
         timeout: float = 2.0,
+        *,
+        http_base: str | None = None,
     ) -> None:
-        if host is None or port is None:
-            from airbus_client.endpoint import airbus_endpoint
+        from airbus_client.config import resolve_http_base
+        from airbus_client.endpoint import tcp_peer_from_http_base
 
-            default_host, default_port = airbus_endpoint()
-            host = default_host if host is None else host
-            port = default_port if port is None else port
-        self.host = host
-        self.port = port
+        self.http_base = resolve_http_base(http_base)
+        self.host, self.port = tcp_peer_from_http_base(self.http_base)
         self.timeout = timeout
 
     @classmethod
     def from_url(cls, url: str, *, timeout: float = 2.0) -> RpcClient:
-        from airbus_client.endpoint import parse_endpoint
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise ValueError(
+                f"Airbus URL must be http(s)://… (got {url!r}); "
+                "example: http://127.0.0.1:9098"
+            )
+        return cls(http_base=url, timeout=timeout)
 
-        host, port = parse_endpoint(url)
-        return cls(host, port, timeout=timeout)
+    def ws_url(self) -> str:
+        return http_base_to_ws_url(self.http_base)
 
     def _raw(self, payload: Any) -> Any | None:
         return self._raw_text(json.dumps(payload))
 
     def _raw_text(self, text: str) -> Any | None:
-        with socket.create_connection((self.host, self.port), timeout=self.timeout) as sock:
-            sock.sendall(text.encode())
-            sock.shutdown(socket.SHUT_WR)
-            chunks: list[bytes] = []
-            while True:
-                chunk = sock.recv(4096)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-        body = b"".join(chunks).decode().strip()
+        return self._raw_http(text)
+
+    def _raw_http(self, text: str) -> Any | None:
+        req = urllib.request.Request(
+            f"{self.http_base}/rpc",
+            data=text.encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                if resp.status == 204:
+                    return None
+                body = resp.read().decode().strip()
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode().strip()
+            if not body:
+                raise
         if not body:
             return None
         return json.loads(body)

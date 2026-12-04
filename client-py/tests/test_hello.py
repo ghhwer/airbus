@@ -1,11 +1,11 @@
-"""Integration tests against a live Airbus process over TCP."""
+"""CLI smoke against a live Airbus binary."""
 
 import subprocess
 
 from airbus_client.binary import airbus_bin
 
 
-def test_requires_listen() -> None:
+def test_requires_http() -> None:
     result = subprocess.run(
         [str(airbus_bin())],
         capture_output=True,
@@ -13,4 +13,4 @@ def test_requires_listen() -> None:
     )
     assert result.returncode == 1
     assert "[info] Airbus!" in result.stderr
-    assert "usage: airbus --listen" in result.stderr
+    assert "usage: airbus --http" in result.stderr

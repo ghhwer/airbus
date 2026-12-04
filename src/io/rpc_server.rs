@@ -23,10 +23,6 @@ impl RpcServer {
         let text = String::from_utf8_lossy(request);
         self.router.handle(&text)
     }
-
-    pub fn serve_tcp(&self, host: &str, port: u16) -> Result<(), String> {
-        super::server::serve_tcp(host, port, |bytes| self.on_bytes(bytes))
-    }
 }
 
 impl Default for RpcServer {

@@ -25,21 +25,21 @@ async fn test_full_duplex_cross_route() {
     let guard = start_server().await.unwrap();
     let rpc = guard.client.clone();
     let name = queue_name("duplex");
-    let host_got: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
-    let device_got: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let a_got: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let b_got: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let ready = Arc::new(Notify::new());
 
-    let mut host = Queue::connect(name.clone(), QueueMode::FullDuplex, Some(rpc.clone()))
+    let mut side_a = Queue::connect(name.clone(), QueueMode::FullDuplex, Some(rpc.clone()))
         .await
         .unwrap()
-        .with_side(DuplexSide::Host);
-    let mut device = Queue::connect(name.clone(), QueueMode::FullDuplex, Some(rpc.clone()))
+        .with_side(DuplexSide::A);
+    let mut side_b = Queue::connect(name.clone(), QueueMode::FullDuplex, Some(rpc.clone()))
         .await
         .unwrap()
-        .with_side(DuplexSide::Device);
+        .with_side(DuplexSide::B);
 
-    let hg = Arc::clone(&host_got);
-    host.attach(
+    let hg = Arc::clone(&a_got);
+    side_a.attach(
         move |e| {
             let hg = Arc::clone(&hg);
             async move {
@@ -54,9 +54,9 @@ async fn test_full_duplex_cross_route() {
     .await
     .unwrap();
 
-    let dg = Arc::clone(&device_got);
+    let dg = Arc::clone(&b_got);
     let ready2 = Arc::clone(&ready);
-    assert!(device
+    assert!(side_b
         .try_attach(
             move |e| {
                 let dg = Arc::clone(&dg);
@@ -74,25 +74,25 @@ async fn test_full_duplex_cross_route() {
         .await
         .unwrap()
         .is_some());
-    assert!(host.is_ready().await.unwrap());
+    assert!(side_a.is_ready().await.unwrap());
 
-    assert!(host
-        .post(event_map(&[("from", json!("host")), ("n", json!(1))]))
+    assert!(side_a
+        .post(event_map(&[("from", json!("a")), ("n", json!(1))]))
         .await
         .unwrap());
     tokio::time::timeout(Duration::from_secs(2), ready.notified())
         .await
-        .expect("device event");
+        .expect("side b event");
     assert_eq!(
-        device_got.lock().await.last().unwrap()["event"]["from"],
-        json!("host")
+        b_got.lock().await.last().unwrap()["event"]["from"],
+        json!("a")
     );
 
-    host.close().await;
+    side_a.close().await;
     let ready3 = Arc::new(Notify::new());
-    let hg = Arc::clone(&host_got);
+    let hg = Arc::clone(&a_got);
     let r = Arc::clone(&ready3);
-    host.attach(
+    side_a.attach(
         move |e| {
             let hg = Arc::clone(&hg);
             let r = Arc::clone(&r);
@@ -108,20 +108,20 @@ async fn test_full_duplex_cross_route() {
     )
     .await
     .unwrap();
-    assert!(device
-        .post(event_map(&[("from", json!("device")), ("n", json!(2))]))
+    assert!(side_b
+        .post(event_map(&[("from", json!("b")), ("n", json!(2))]))
         .await
         .unwrap());
     tokio::time::timeout(Duration::from_secs(2), ready3.notified())
         .await
-        .expect("host event");
+        .expect("side a event");
     assert_eq!(
-        host_got.lock().await.last().unwrap()["event"]["from"],
-        json!("device")
+        a_got.lock().await.last().unwrap()["event"]["from"],
+        json!("b")
     );
 
-    host.close().await;
-    device.close().await;
+    side_a.close().await;
+    side_b.close().await;
 }
 
 #[tokio::test]
@@ -168,10 +168,10 @@ async fn test_ensure_rejects_strategy_mismatch() {
 async fn test_try_attach_backs_off_when_queue_deleted() {
     let guard = start_server().await.unwrap();
     let name = queue_name("missing");
-    let mut device = Queue::connect(name.clone(), QueueMode::FullDuplex, Some(guard.client.clone()))
+    let mut side_b = Queue::connect(name.clone(), QueueMode::FullDuplex, Some(guard.client.clone()))
         .await
         .unwrap()
-        .with_side(DuplexSide::Device);
+        .with_side(DuplexSide::B);
     guard
         .client
         .delete_queue(&DeleteQueueParams {
@@ -179,13 +179,13 @@ async fn test_try_attach_backs_off_when_queue_deleted() {
         })
         .await
         .unwrap();
-    assert!(device
+    assert!(side_b
         .try_attach(|_| async { Ok(()) }, None, None, None)
         .await
         .unwrap()
         .is_none());
-    assert!(!device.post(event_map(&[("n", json!(1))])).await.unwrap());
-    assert!(!device.is_ready().await.unwrap());
+    assert!(!side_b.post(event_map(&[("n", json!(1))])).await.unwrap());
+    assert!(!side_b.is_ready().await.unwrap());
 }
 
 #[tokio::test]

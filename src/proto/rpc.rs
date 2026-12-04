@@ -100,6 +100,13 @@ pub fn decode_response<T: serde::de::DeserializeOwned>(
     expected_id: &Value,
 ) -> Result<T, String> {
     let document: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    decode_response_value(&document, expected_id)
+}
+
+fn decode_response_value<T: serde::de::DeserializeOwned>(
+    document: &Value,
+    expected_id: &Value,
+) -> Result<T, String> {
     let response = document.as_object().ok_or("response must be an object")?;
     if response.get("jsonrpc").and_then(Value::as_str) != Some(VERSION) {
         return Err("invalid JSON-RPC response version".into());
@@ -122,6 +129,17 @@ pub fn decode_response<T: serde::de::DeserializeOwned>(
         return Err(format!("rpc error from client: {code}: {message}"));
     }
     serde_json::from_value(response["result"].clone()).map_err(|e| e.to_string())
+}
+
+/// Validate a listener `on_event` acknowledgment (`result.status == "ok"`).
+pub fn validate_listener_ack(text: &str, expected_id: &Value) -> Result<(), String> {
+    use crate::proto::payloads::{ListenerEventResult, ListenerEventResultStatus};
+    let document: Value = serde_json::from_str(text).map_err(|e| format!("invalid ack json: {e}"))?;
+    let result: ListenerEventResult = decode_response_value(&document, expected_id)?;
+    if result.status != ListenerEventResultStatus::Ok {
+        return Err(format!("unexpected ack status: {}", result.status));
+    }
+    Ok(())
 }
 
 pub fn notification(method: impl Into<String>) -> Value {

@@ -1,23 +1,24 @@
 //! Spawn a disposable Airbus daemon for integration tests.
 
 use crate::binary::airbus_bin;
-use crate::rpc::RpcClient;
+use crate::client::Client;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
-const LISTEN_PREFIX: &str = "listening on ";
+const HTTP_PREFIX: &str = "http listening on ";
 
 /// Guard that terminates the child process on drop.
 pub struct ServerGuard {
     child: Child,
-    pub client: RpcClient,
+    pub client: Client,
 }
 
 impl ServerGuard {
-    pub fn client(&self) -> &RpcClient {
+    pub fn client(&self) -> &Client {
         &self.client
     }
 }
@@ -28,34 +29,49 @@ impl Drop for ServerGuard {
     }
 }
 
-/// Start Airbus on an ephemeral port and return an [`RpcClient`] pointed at it.
+fn resources_dir() -> PathBuf {
+    if let Ok(path) = std::env::var("AIRBUS_RESOURCES") {
+        return PathBuf::from(path);
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("resources")
+        .join("ui")
+}
+
+/// Start Airbus with HTTP/WS; return a public [`Client`].
 pub async fn start_server() -> Result<ServerGuard, Box<dyn std::error::Error + Send + Sync>> {
     start_server_with("127.0.0.1:0", Duration::from_secs(2)).await
 }
 
 pub async fn start_server_with(
-    bind: &str,
+    http_bind: &str,
     wait: Duration,
 ) -> Result<ServerGuard, Box<dyn std::error::Error + Send + Sync>> {
+    let resources = resources_dir();
     let mut child = Command::new(airbus_bin())
-        .args(["--listen", bind])
+        .args([
+            "--http",
+            http_bind,
+            "--resources",
+            resources.to_str().ok_or("resources path")?,
+        ])
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
 
     let stderr = child.stderr.take().ok_or("missing stderr")?;
-    let (host, port) = timeout(wait, wait_for_listen(stderr, &mut child))
+    let (host, port) = timeout(wait, wait_for_http(stderr, &mut child))
         .await
-        .map_err(|_| "timed out waiting for airbus listen line")??;
+        .map_err(|_| "timed out waiting for airbus http listen line")??;
 
-    Ok(ServerGuard {
-        child,
-        client: RpcClient::new(host, port).with_timeout(wait),
-    })
+    let client = Client::from_url(&format!("http://{host}:{port}"))?.with_timeout(wait);
+
+    Ok(ServerGuard { child, client })
 }
 
-async fn wait_for_listen(
+async fn wait_for_http(
     stderr: impl tokio::io::AsyncRead + Unpin,
     child: &mut Child,
 ) -> Result<(String, u16), Box<dyn std::error::Error + Send + Sync>> {
@@ -69,11 +85,11 @@ async fn wait_for_listen(
             Some(line) => {
                 buf.push_str(&line);
                 buf.push('\n');
-                if let Some(rest) = line.strip_prefix(LISTEN_PREFIX).or_else(|| {
-                    line.find(LISTEN_PREFIX)
-                        .map(|i| &line[i + LISTEN_PREFIX.len()..])
+                if let Some(rest) = line.strip_prefix(HTTP_PREFIX).or_else(|| {
+                    line.find(HTTP_PREFIX)
+                        .map(|i| &line[i + HTTP_PREFIX.len()..])
                 }) {
-                    let rest = rest.trim();
+                    let rest = rest.split_whitespace().next().unwrap_or(rest).trim();
                     if let Some((host, port_s)) = rest.rsplit_once(':') {
                         if let Ok(port) = port_s.parse::<u16>() {
                             return Ok((host.to_string(), port));
@@ -82,7 +98,7 @@ async fn wait_for_listen(
                 }
             }
             None => {
-                return Err(format!("timed out waiting for airbus listen line: {buf:?}").into());
+                return Err(format!("timed out waiting for airbus http listen line: {buf:?}").into());
             }
         }
     }

@@ -1,5 +1,5 @@
-use std::io::{self, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::io;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 
 pub struct BoundListener {
     listener: TcpListener,
@@ -34,16 +34,4 @@ impl BoundListener {
         let (stream, _) = self.listener.accept()?;
         Ok(stream)
     }
-}
-
-pub fn recv_all(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    stream.read_to_end(&mut out)?;
-    Ok(out)
-}
-
-pub fn send_all(stream: &mut TcpStream, data: &[u8]) -> io::Result<()> {
-    stream.write_all(data)?;
-    let _ = stream.shutdown(Shutdown::Write);
-    Ok(())
 }

@@ -175,7 +175,7 @@ function renderListeners(listeners) {
       <div class="listener-main">
         <span class="listener-status ${statusClass}" title="Status: ${statusText}"></span>
         <div>
-          <div class="listener-endpoint">${escapeHtml(l.host)}:${l.port}</div>
+          <div class="listener-endpoint">${escapeHtml(l.session_id || "session")}</div>
           <div class="listener-id" title="${escapeHtml(l.id)}">${escapeHtml(shortId(l.id))}</div>
         </div>
       </div>
