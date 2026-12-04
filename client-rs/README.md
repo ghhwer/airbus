@@ -21,10 +21,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Endpoint: `AIRBUS_URL=http://host:9098` or `configure(…)`. One base covers
+Endpoint: `AIRBUS_URL=http(s)://host:9098` or `configure(…)`. One base covers
 `POST /rpc` and WebSocket push (`/rpc/ws`); the SDK owns session setup.
-Plaintext HTTP/WS only — point at the daemon or a post-TLS hop; native `https`/`wss`
-is not implemented yet.
+`https`/`wss` use native TLS (typical behind Ingress / NGINX).
 
 The daemon is distributed separately (container image or `cargo`/`make build`).
 See the [repository README](https://github.com/ghhwer/airbus) for run instructions and

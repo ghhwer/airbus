@@ -20,11 +20,12 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
+use tokio_native_tls::TlsConnector;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 type EventCallback = Arc<
@@ -531,10 +532,34 @@ impl RpcClient {
     }
 
     async fn raw_http(&self, text: &str) -> Result<Option<Value>, ClientError> {
+        let base = self.http_base.as_ref().ok_or_else(|| {
+            ClientError::Other(
+                "missing http_base; use from_env / from_url / with_http_base".into(),
+            )
+        })?;
+        let use_tls = base.starts_with("https://");
         let connect = TcpStream::connect((self.host.as_str(), self.port));
-        let mut stream = timeout(self.timeout, connect)
+        let stream = timeout(self.timeout, connect)
             .await
             .map_err(|_| ClientError::Other("connect timed out".into()))??;
+        if use_tls {
+            let connector = native_tls::TlsConnector::new()
+                .map_err(|e| ClientError::Other(format!("tls connector: {e}")))?;
+            let connector = TlsConnector::from(connector);
+            let stream = timeout(self.timeout, connector.connect(&self.host, stream))
+                .await
+                .map_err(|_| ClientError::Other("tls handshake timed out".into()))?
+                .map_err(|e| ClientError::Other(format!("tls handshake failed: {e}")))?;
+            self.raw_http_on(stream, text).await
+        } else {
+            self.raw_http_on(stream, text).await
+        }
+    }
+
+    async fn raw_http_on<S>(&self, mut stream: S, text: &str) -> Result<Option<Value>, ClientError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
         let host_header = if self.port == 80 || self.port == 443 {
             self.host.clone()
         } else {

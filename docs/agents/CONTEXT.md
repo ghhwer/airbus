@@ -37,8 +37,8 @@ of it. Not an enterprise ops product.
 
 Endpoint: `AIRBUS_URL=http://host:9098` (or `https://…` at a TLS-terminating edge),
 or in-process `configure` / `Client.from_url`. Prefer public `Client` + `Queue` — do
-not drive raw RPC attach or `session_id` yourself. Python supports `https`/`wss`;
-Rust is plaintext-only today — use `http://` to the daemon or post-termination hop.
+not drive raw RPC attach or `session_id` yourself. Python and Rust SDKs both speak
+`https`/`wss` when pointed at that edge.
 
 ## Minimal adopt path
 

@@ -35,8 +35,6 @@ Ingress / similar) so external clients use `https` / `wss`, then forward plainte
 daemon. Enable WebSocket upgrade on the Ingress (standard for most controllers).
 
 - **Python** SDK: `https` RPC and `wss` push work via stdlib TLS when pointed at that edge.
-- **Rust** SDK: plaintext TCP only today — prefer in-cluster / post-termination
-  `http://…` / `ws://…` (or a local sidecar). `https://` URL parsing is accepted for
-  symmetry with env docs, but the client does not wrap TLS yet.
+- **Rust** SDK: same `https`/`wss` path via native TLS (`native-tls` / OS trust store).
 
 From this repo (contributors): see [CONTRIBUTING.md](../../CONTRIBUTING.md).

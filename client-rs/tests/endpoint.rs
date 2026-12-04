@@ -71,6 +71,14 @@ fn normalize_and_ws_helpers() {
         "ws://127.0.0.1:9098/rpc/ws"
     );
     assert_eq!(
+        http_base_to_ws_url("https://queue.example").unwrap(),
+        "wss://queue.example/rpc/ws"
+    );
+    assert_eq!(
+        tcp_peer_from_http_base("https://queue.example").unwrap(),
+        ("queue.example".to_string(), 443)
+    );
+    assert_eq!(
         tcp_peer_from_http_base("http://10.0.0.2:9098").unwrap(),
         ("10.0.0.2".to_string(), 9098)
     );

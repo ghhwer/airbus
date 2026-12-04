@@ -11,9 +11,8 @@ Configure **once**: `AIRBUS_URL=http(s)://…` or `airbus_client::configure(…)
 derives both `POST /rpc` and `GET /rpc/ws` from that URI — including WebSocket session
 setup. You never pass a `session_id`.
 
-This SDK talks **plaintext** HTTP/WS (no native TLS). Point it at the daemon or at an
-in-cluster / post-termination hop (`http://…`). Edge TLS (Ingress / NGINX) stays outside
-the process; do not expect `https://` / `wss://` URLs to negotiate TLS yet.
+`https://` / `wss://` work via native TLS (`native-tls` / OS trust store) when pointed at
+a TLS-terminating edge (Ingress / NGINX). The daemon itself remains plain HTTP/WS.
 
 ## Quick start
 
