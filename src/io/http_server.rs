@@ -13,7 +13,7 @@ use tungstenite::accept;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// Default cap for `POST /rpc` bodies (`AIRBUS_MAX_RPC_BODY_BYTES` overrides).
-const DEFAULT_MAX_RPC_BODY_BYTES: usize = 1 * 1024 * 1024;
+const DEFAULT_MAX_RPC_BODY_BYTES: usize = 1024 * 1024;
 
 type HttpHeader = (String, String);
 type ParsedHttpRequest = (String, String, Vec<HttpHeader>);
