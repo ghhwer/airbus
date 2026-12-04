@@ -12,7 +12,6 @@ use airbus::proto::rpc::{
 use airbus::runtime::generate_uuidv7;
 use airbus::runtime::queue::QueueManager;
 use serde_json::{json, Value};
-use std::net::TcpListener;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
@@ -327,7 +326,7 @@ fn service_queues_are_isolated() {
 
 #[test]
 fn queue_manager_isolates_queues() {
-    let manager = QueueManager::new();
+    let manager = QueueManager::new(airbus::runtime::SessionRegistry::new());
     manager
         .create_queue("a", QueueMode::Broadcast, DispatchStrategy::RoundRobin)
         .unwrap();
@@ -350,7 +349,7 @@ fn queue_manager_isolates_queues() {
 
 #[test]
 fn queue_manager_list_and_peek() {
-    let manager = QueueManager::new();
+    let manager = QueueManager::new(airbus::runtime::SessionRegistry::new());
     manager
         .create_queue("jobs", QueueMode::Broadcast, DispatchStrategy::RoundRobin)
         .unwrap();
@@ -424,9 +423,9 @@ fn io_parse_listen_host_port() {
 
 #[test]
 fn io_parse_listen_bare_port() {
-    let (host, port) = parse_listen("9097").unwrap();
+    let (host, port) = parse_listen("9098").unwrap();
     assert_eq!(host, "127.0.0.1");
-    assert_eq!(port, 9097);
+    assert_eq!(port, 9098);
 }
 
 #[test]
@@ -494,68 +493,15 @@ fn http_rpc_ping_and_static() {
 }
 
 struct MockListener {
-    port: u16,
+    session_id: String,
     receiver: mpsc::Receiver<Value>,
-    stop_handle: Arc<std::sync::atomic::AtomicBool>,
 }
 
-impl Drop for MockListener {
-    fn drop(&mut self) {
-        self.stop_handle
-            .store(false, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-fn spawn_mock_listener() -> MockListener {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = mpsc::channel();
-    let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let r_clone = running.clone();
-
-    listener.set_nonblocking(true).unwrap();
-    thread::spawn(move || {
-        while r_clone.load(std::sync::atomic::Ordering::Relaxed) {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    use std::io::{Read, Write};
-                    let mut buf = Vec::new();
-                    let mut chunk = [0u8; 1024];
-                    loop {
-                        match stream.read(&mut chunk) {
-                            Ok(0) => break,
-                            Ok(n) => {
-                                buf.extend_from_slice(&chunk[..n]);
-                                if let Ok(val) = serde_json::from_slice::<Value>(&buf) {
-                                    let _ = tx.send(val.clone());
-                                    let id = val.get("id").cloned().unwrap_or(json!(1));
-                                    let ack = json!({"jsonrpc": "2.0", "result": {"status": "ok"}, "id": id});
-                                    let ack_bytes = serde_json::to_vec(&ack).unwrap();
-                                    let _ = stream.write_all(&ack_bytes);
-                                    let _ = stream.flush();
-                                    break;
-                                }
-                            }
-                            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                                thread::sleep(std::time::Duration::from_millis(10));
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                    drop(stream);
-                }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(std::time::Duration::from_millis(10));
-                }
-                Err(_) => break,
-            }
-        }
-    });
-
+fn spawn_mock_listener(app: &AppService) -> MockListener {
+    let (session_id, receiver) = app.sessions().spawn_recording_session();
     MockListener {
-        port,
-        receiver: rx,
-        stop_handle: running,
+        session_id,
+        receiver,
     }
 }
 
@@ -664,16 +610,20 @@ fn rpc_rejects_unicode_listener_id_without_panicking() {
 }
 
 #[test]
-fn rpc_rejects_out_of_range_listener_ports() {
+fn rpc_rejects_attach_without_session_id() {
     let server = app_rpc_server();
-    for port in [0, 65536, 65537, u64::MAX] {
+    for params in [
+        json!({"queue": "demo"}),
+        json!({"queue": "demo", "session_id": ""}),
+        json!({"queue": "demo", "port": 12345, "host": "127.0.0.1"}),
+    ] {
         let request = json!({
             "jsonrpc": "2.0", "method": "attach_listener", "id": 1,
-            "params": {"queue": "demo", "port": port}
+            "params": params
         });
         let response: Value =
             serde_json::from_str(&server.on_bytes(&serde_json::to_vec(&request).unwrap())).unwrap();
-        assert_eq!(response["error"]["code"], INVALID_PARAMS, "port {port}");
+        assert_eq!(response["error"]["code"], INVALID_PARAMS, "{request}");
     }
 }
 
@@ -686,17 +636,15 @@ fn broadcast_detach_releases_pending_delivery_without_adding_late_listeners() {
     let first = generate_uuidv7();
     let second = generate_uuidv7();
     let late = generate_uuidv7();
-    // Distinct host:port — same address replaces under crash-recovery attach policy.
-    for (id, port) in [(first, 12345), (second, 12346)] {
+    // Distinct session — same session_id replaces under crash-recovery attach policy.
+    for (id, _port) in [(first, 12345), (second, 12346)] {
         queue
             .attach_listener(ListenerRegistration::new(
                 id,
-                "127.0.0.1".into(),
-                port,
+                format!("session-{}", id),
                 3,
                 Duration::from_secs(10),
-                None,
-            ))
+                None))
             .unwrap();
     }
     let event_id = generate_uuidv7();
@@ -706,13 +654,11 @@ fn broadcast_detach_releases_pending_delivery_without_adding_late_listeners() {
     assert_eq!(queue.depth(), 1);
     queue
         .attach_listener(ListenerRegistration::new(
-            late,
-            "127.0.0.1".into(),
-            12347,
-            3,
-            Duration::from_secs(10),
-            None,
-        ))
+                late,
+                format!("session-{}", late),
+                3,
+                Duration::from_secs(10),
+                None))
         .unwrap();
     let pending = queue.broadcast_listeners(event_id);
     assert_eq!(pending.len(), 1);
@@ -730,13 +676,11 @@ fn broadcast_detach_without_acknowledgment_retains_event_for_future_listeners() 
     let dead = generate_uuidv7();
     queue
         .attach_listener(ListenerRegistration::new(
-            dead,
-            "127.0.0.1".into(),
-            12345,
-            3,
-            Duration::from_secs(10),
-            None,
-        ))
+                dead,
+                format!("session-{}", dead),
+                3,
+                Duration::from_secs(10),
+                None))
         .unwrap();
     let event_id = generate_uuidv7();
     queue.publish(event_id, json!({"n": 1}), None).unwrap();
@@ -753,13 +697,11 @@ fn broadcast_detach_without_acknowledgment_retains_event_for_future_listeners() 
     let healthy = generate_uuidv7();
     queue
         .attach_listener(ListenerRegistration::new(
-            healthy,
-            "127.0.0.1".into(),
-            12346,
-            3,
-            Duration::from_secs(10),
-            None,
-        ))
+                healthy,
+                format!("session-{}", healthy),
+                3,
+                Duration::from_secs(10),
+                None))
         .unwrap();
     let recipients = queue.broadcast_listeners(event_id);
     assert_eq!(recipients.len(), 1);
@@ -776,10 +718,10 @@ fn test_attach_and_detach_listener() {
     app.create_queue(create_params("stream", None, None))
         .unwrap();
 
+    let session_id = app.sessions().spawn_auto_ack_session();
     let attach: AttachListenerParams = decode_params(&json!({
         "queue": "stream",
-        "port": 12345,
-        "host": "127.0.0.1"
+        "session_id": session_id
     }))
     .unwrap();
 
@@ -793,7 +735,7 @@ fn test_attach_and_detach_listener() {
         .unwrap();
     assert_eq!(list.listeners.len(), 1);
     assert_eq!(list.listeners[0].id.as_str(), lid.as_str());
-    assert_eq!(list.listeners[0].port.get(), 12345);
+    assert!(!list.listeners[0].session_id.as_str().is_empty());
 
     let detach: DetachListenerParams = decode_params(&json!({
         "listener_id": lid
@@ -814,19 +756,17 @@ fn test_broadcast_delivery() {
     app.create_queue(create_params("bcast", Some(QueueMode::Broadcast), None))
         .unwrap();
 
-    let mock1 = spawn_mock_listener();
-    let mock2 = spawn_mock_listener();
+    let mock1 = spawn_mock_listener(&app);
+    let mock2 = spawn_mock_listener(&app);
 
     let a1: AttachListenerParams = decode_params(&json!({
         "queue": "bcast",
-        "port": mock1.port,
-        "host": "127.0.0.1"
+        "session_id": mock1.session_id
     }))
     .unwrap();
     let a2: AttachListenerParams = decode_params(&json!({
         "queue": "bcast",
-        "port": mock2.port,
-        "host": "127.0.0.1"
+        "session_id": mock2.session_id
     }))
     .unwrap();
 
@@ -873,19 +813,17 @@ fn test_fifo_round_robin_delivery() {
     ))
     .unwrap();
 
-    let mock1 = spawn_mock_listener();
-    let mock2 = spawn_mock_listener();
+    let mock1 = spawn_mock_listener(&app);
+    let mock2 = spawn_mock_listener(&app);
 
     let a1: AttachListenerParams = decode_params(&json!({
         "queue": "workers",
-        "port": mock1.port,
-        "host": "127.0.0.1"
+        "session_id": mock1.session_id
     }))
     .unwrap();
     let a2: AttachListenerParams = decode_params(&json!({
         "queue": "workers",
-        "port": mock2.port,
-        "host": "127.0.0.1"
+        "session_id": mock2.session_id
     }))
     .unwrap();
 
@@ -930,22 +868,18 @@ fn test_client_unreachable_exhaustion() {
     app.create_queue(create_params("exhaust", Some(QueueMode::Fifo), None))
         .unwrap();
 
-    // Find an unused port and immediately close it
-    let dead_port = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
-
+    let session_id = app.sessions().spawn_auto_ack_session();
     let attach: AttachListenerParams = decode_params(&json!({
         "queue": "exhaust",
-        "port": dead_port,
-        "host": "127.0.0.1",
+        "session_id": session_id,
         "max_retries": 2,
         "exhaustion_timeout_ms": 100
     }))
     .unwrap();
 
     app.attach_listener(attach).unwrap();
+    // Drop the session so deliveries fail (unreachable client).
+    app.sessions().remove(&session_id);
 
     // Verify it is initially registered
     let list = app
@@ -953,7 +887,7 @@ fn test_client_unreachable_exhaustion() {
         .unwrap();
     assert_eq!(list.listeners.len(), 1);
 
-    // Post an event to trigger delivery attempts to the dead port
+    // Post an event to trigger delivery attempts to the closed session
     app.post_event(post_params("exhaust", json!({"ping": true})))
         .unwrap();
 
@@ -983,56 +917,51 @@ fn full_duplex_requires_side_and_cross_routes() {
     let mut queue = Queue::new(QueueMode::FullDuplex, DispatchStrategy::RoundRobin);
     assert!(queue
         .attach_listener(ListenerRegistration::new(
-            generate_uuidv7(),
-            "127.0.0.1".into(),
-            1,
-            3,
-            Duration::from_secs(10),
-            None,
-        ))
+                generate_uuidv7(),
+                format!("session-{}", generate_uuidv7()),
+                3,
+                Duration::from_secs(10),
+                None))
         .is_err());
 
-    let host_id = generate_uuidv7();
+    let side_a_id = generate_uuidv7();
     queue
         .attach_listener(ListenerRegistration::new(
-            host_id,
-            "127.0.0.1".into(),
-            1,
-            3,
-            Duration::from_secs(10),
-            Some(DuplexSide::Host),
+                side_a_id,
+                format!("session-{}", side_a_id),
+                3,
+                Duration::from_secs(10),
+                Some(DuplexSide::A),
         ))
         .unwrap();
-    // Same host reattaches/replaces; exclusivity is against a different host.
+    // Same side reattaches/replaces; exclusivity is against a different side session.
     assert!(queue
         .attach_listener(ListenerRegistration::new(
-            generate_uuidv7(),
-            "10.0.0.2".into(),
-            2,
-            3,
-            Duration::from_secs(10),
-            Some(DuplexSide::Host),
+                generate_uuidv7(),
+                format!("session-{}", generate_uuidv7()),
+                3,
+                Duration::from_secs(10),
+                Some(DuplexSide::A),
         ))
         .is_err());
 
     queue
         .attach_listener(ListenerRegistration::new(
-            generate_uuidv7(),
-            "127.0.0.1".into(),
-            3,
-            3,
-            Duration::from_secs(10),
-            Some(DuplexSide::Device),
+                generate_uuidv7(),
+                format!("session-{}", generate_uuidv7()),
+                3,
+                Duration::from_secs(10),
+                Some(DuplexSide::B),
         ))
         .unwrap();
 
     let event_id = generate_uuidv7();
     queue
-        .publish(event_id, json!({"ping": true}), Some(DuplexSide::Host))
+        .publish(event_id, json!({"ping": true}), Some(DuplexSide::A))
         .unwrap();
     let ready = queue.first_duplex_event_ready().unwrap();
     assert_eq!(ready.0, event_id);
-    assert_eq!(ready.2, DuplexSide::Device);
+    assert_eq!(ready.2, DuplexSide::B);
 }
 
 #[test]
@@ -1081,9 +1010,10 @@ fn full_duplex_app_service_rejects_invalid_side_usage() {
     app.create_queue(create_params("chan", Some(QueueMode::FullDuplex), None))
         .unwrap();
 
+    let session_id = app.sessions().spawn_auto_ack_session();
     let bad_attach: AttachListenerParams = decode_params(&json!({
         "queue": "chan",
-        "port": 12345,
+        "session_id": session_id,
     }))
     .unwrap();
     assert!(app.attach_listener(bad_attach).is_err());
@@ -1093,10 +1023,11 @@ fn full_duplex_app_service_rejects_invalid_side_usage() {
 
     app.create_queue(create_params("plain", Some(QueueMode::Broadcast), None))
         .unwrap();
+    let session2 = app.sessions().spawn_auto_ack_session();
     let sided: AttachListenerParams = decode_params(&json!({
         "queue": "plain",
-        "port": 12345,
-        "side": "host",
+        "session_id": session2,
+        "side": "a",
     }))
     .unwrap();
     assert!(app.attach_listener(sided).is_err());
@@ -1110,23 +1041,19 @@ fn fifo_single_node_rejects_second_listener() {
     let mut queue = Queue::new(QueueMode::Fifo, DispatchStrategy::SingleNode);
     queue
         .attach_listener(ListenerRegistration::new(
-            generate_uuidv7(),
-            "127.0.0.1".into(),
-            1,
-            3,
-            Duration::from_secs(10),
-            None,
-        ))
+                generate_uuidv7(),
+                format!("session-{}", generate_uuidv7()),
+                3,
+                Duration::from_secs(10),
+                None))
         .unwrap();
     assert!(queue
         .attach_listener(ListenerRegistration::new(
-            generate_uuidv7(),
-            "127.0.0.2".into(),
-            2,
-            3,
-            Duration::from_secs(10),
-            None,
-        ))
+                generate_uuidv7(),
+                format!("session-{}", generate_uuidv7()),
+                3,
+                Duration::from_secs(10),
+                None))
         .is_err());
 }
 
@@ -1137,11 +1064,11 @@ fn fifo_single_node_allows_reattach_same_address() {
 
     let mut queue = Queue::new(QueueMode::Fifo, DispatchStrategy::SingleNode);
     let old_id = generate_uuidv7();
+    let session = "sess-fifo-addr".to_string();
     queue
         .attach_listener(ListenerRegistration::new(
             old_id,
-            "127.0.0.1".into(),
-            19001,
+            session.clone(),
             3,
             Duration::from_secs(10),
             None,
@@ -1152,8 +1079,7 @@ fn fifo_single_node_allows_reattach_same_address() {
     queue
         .attach_listener(ListenerRegistration::new(
             new_id,
-            "127.0.0.1".into(),
-            19001,
+            session,
             5,
             Duration::from_secs(20),
             None,
@@ -1166,29 +1092,39 @@ fn fifo_single_node_allows_reattach_same_address() {
 }
 
 #[test]
-fn fifo_single_node_allows_reattach_same_host_new_port() {
+fn fifo_single_node_allows_reattach_same_session() {
     use airbus::runtime::queue::{ListenerRegistration, Queue};
     use std::time::Duration;
 
     let mut queue = Queue::new(QueueMode::Fifo, DispatchStrategy::SingleNode);
     let old_id = generate_uuidv7();
+    let session = "sess-single".to_string();
     queue
         .attach_listener(ListenerRegistration::new(
             old_id,
-            "127.0.0.1".into(),
-            19001,
+            session.clone(),
             3,
             Duration::from_secs(10),
             None,
         ))
         .unwrap();
 
+    let other = generate_uuidv7();
+    assert!(queue
+        .attach_listener(ListenerRegistration::new(
+            other,
+            "sess-other".into(),
+            3,
+            Duration::from_secs(10),
+            None,
+        ))
+        .is_err());
+
     let new_id = generate_uuidv7();
     queue
         .attach_listener(ListenerRegistration::new(
             new_id,
-            "127.0.0.1".into(),
-            19099,
+            session,
             3,
             Duration::from_secs(10),
             None,
@@ -1197,7 +1133,7 @@ fn fifo_single_node_allows_reattach_same_host_new_port() {
 
     assert_eq!(queue.listener_count(), 1);
     assert_eq!(queue.listeners()[0].id, new_id);
-    assert_eq!(queue.listeners()[0].port, 19099);
+    assert_eq!(queue.listeners()[0].session_id, "sess-single");
 }
 
 #[test]
@@ -1207,50 +1143,49 @@ fn full_duplex_allows_reattach_same_address() {
     use std::time::Duration;
 
     let mut queue = Queue::new(QueueMode::FullDuplex, DispatchStrategy::RoundRobin);
-    let old_host = generate_uuidv7();
+    let old_a = generate_uuidv7();
+    let side_a_session = "sess-a".to_string();
+    let side_b_session = "sess-b".to_string();
     queue
         .attach_listener(ListenerRegistration::new(
-            old_host,
-            "127.0.0.1".into(),
-            19010,
+            old_a,
+            side_a_session.clone(),
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Host),
+            Some(DuplexSide::A),
         ))
         .unwrap();
     queue
         .attach_listener(ListenerRegistration::new(
             generate_uuidv7(),
-            "127.0.0.1".into(),
-            19011,
+            side_b_session,
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Device),
+            Some(DuplexSide::B),
         ))
         .unwrap();
 
-    let new_host = generate_uuidv7();
+    let new_a = generate_uuidv7();
     queue
         .attach_listener(ListenerRegistration::new(
-            new_host,
-            "127.0.0.1".into(),
-            19010,
+            new_a,
+            side_a_session,
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Host),
+            Some(DuplexSide::A),
         ))
         .unwrap();
 
     assert_eq!(queue.listener_count(), 2);
     assert_eq!(
-        queue.listener_for_side(DuplexSide::Host).unwrap().id,
-        new_host
+        queue.listener_for_side(DuplexSide::A).unwrap().id,
+        new_a
     );
-    assert!(queue.listener_for_side(DuplexSide::Device).is_some());
+    assert!(queue.listener_for_side(DuplexSide::B).is_some());
 }
 
 #[test]
-fn full_duplex_allows_reattach_same_host_new_port() {
+fn full_duplex_rejects_second_session_on_same_side() {
     use airbus::proto::payloads::DuplexSide;
     use airbus::runtime::queue::{ListenerRegistration, Queue};
     use std::time::Duration;
@@ -1259,44 +1194,31 @@ fn full_duplex_allows_reattach_same_host_new_port() {
     queue
         .attach_listener(ListenerRegistration::new(
             generate_uuidv7(),
-            "10.0.0.5".into(),
-            19010,
+            "sess-a".into(),
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Host),
+            Some(DuplexSide::A),
         ))
         .unwrap();
     queue
         .attach_listener(ListenerRegistration::new(
             generate_uuidv7(),
-            "10.0.0.6".into(),
-            19011,
+            "sess-b".into(),
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Device),
+            Some(DuplexSide::B),
         ))
         .unwrap();
 
-    let new_host = generate_uuidv7();
-    queue
+    assert!(queue
         .attach_listener(ListenerRegistration::new(
-            new_host,
-            "10.0.0.5".into(),
-            19110,
+            generate_uuidv7(),
+            "sess-a-other".into(),
             3,
             Duration::from_secs(10),
-            Some(DuplexSide::Host),
+            Some(DuplexSide::A),
         ))
-        .unwrap();
-
-    assert_eq!(queue.listener_count(), 2);
-    let host = queue.listener_for_side(DuplexSide::Host).unwrap();
-    assert_eq!(host.id, new_host);
-    assert_eq!(host.port, 19110);
-    assert_eq!(
-        queue.listener_for_side(DuplexSide::Device).unwrap().port,
-        19011
-    );
+        .is_err());
 }
 
 #[test]
@@ -1306,11 +1228,11 @@ fn broadcast_reattach_same_address_replaces() {
 
     let mut queue = Queue::new(QueueMode::Broadcast, DispatchStrategy::RoundRobin);
     let old_id = generate_uuidv7();
+    let shared = "sess-shared".to_string();
     queue
         .attach_listener(ListenerRegistration::new(
             old_id,
-            "127.0.0.1".into(),
-            19100,
+            shared.clone(),
             3,
             Duration::from_secs(10),
             None,
@@ -1319,8 +1241,7 @@ fn broadcast_reattach_same_address_replaces() {
     queue
         .attach_listener(ListenerRegistration::new(
             generate_uuidv7(),
-            "127.0.0.1".into(),
-            19101,
+            "sess-other".into(),
             3,
             Duration::from_secs(10),
             None,
@@ -1331,8 +1252,7 @@ fn broadcast_reattach_same_address_replaces() {
     queue
         .attach_listener(ListenerRegistration::new(
             new_id,
-            "127.0.0.1".into(),
-            19100,
+            shared,
             3,
             Duration::from_secs(10),
             None,
@@ -1353,29 +1273,27 @@ fn full_duplex_buffers_until_peer_attaches() {
     let mut queue = Queue::new(QueueMode::FullDuplex, DispatchStrategy::RoundRobin);
     queue
         .attach_listener(ListenerRegistration::new(
-            generate_uuidv7(),
-            "127.0.0.1".into(),
-            1,
-            3,
-            Duration::from_secs(10),
-            Some(DuplexSide::Host),
+                generate_uuidv7(),
+                format!("session-{}", generate_uuidv7()),
+                3,
+                Duration::from_secs(10),
+                Some(DuplexSide::A),
         ))
         .unwrap();
     let event_id = generate_uuidv7();
     queue
-        .publish(event_id, json!({"hello": true}), Some(DuplexSide::Host))
+        .publish(event_id, json!({"hello": true}), Some(DuplexSide::A))
         .unwrap();
     assert!(queue.first_duplex_event_ready().is_none());
     assert_eq!(queue.depth(), 1);
 
     queue
         .attach_listener(ListenerRegistration::new(
-            generate_uuidv7(),
-            "127.0.0.1".into(),
-            2,
-            3,
-            Duration::from_secs(10),
-            Some(DuplexSide::Device),
+                generate_uuidv7(),
+                format!("session-{}", generate_uuidv7()),
+                3,
+                Duration::from_secs(10),
+                Some(DuplexSide::B),
         ))
         .unwrap();
     assert_eq!(queue.first_duplex_event_ready().unwrap().0, event_id);
@@ -1403,20 +1321,13 @@ fn queue_ready_missing_fifo_broadcast_and_duplex() {
     let not_ready: QueueReadyParams = decode_params(&json!({ "queue": duplex_name })).unwrap();
     assert!(!app.queue_ready(not_ready).ready);
 
-    let host_port = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
-    let device_port = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let side_a_session = app.sessions().spawn_auto_ack_session();
+    let side_b_session = app.sessions().spawn_auto_ack_session();
 
     app.attach_listener(decode_params(&json!({
         "queue": duplex_name,
-        "port": host_port,
-        "host": "127.0.0.1",
-        "side": "host"
+        "session_id": side_a_session,
+        "side": "a"
     }))
     .unwrap())
     .unwrap();
@@ -1425,9 +1336,8 @@ fn queue_ready_missing_fifo_broadcast_and_duplex() {
 
     app.attach_listener(decode_params(&json!({
         "queue": duplex_name,
-        "port": device_port,
-        "host": "127.0.0.1",
-        "side": "device"
+        "session_id": side_b_session,
+        "side": "b"
     }))
     .unwrap())
     .unwrap();

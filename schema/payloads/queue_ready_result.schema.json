@@ -11,7 +11,7 @@
     },
     "ready": {
       "type": "boolean",
-      "description": "Mode-aware readiness: exists for fifo/broadcast; both duplex sides attached for full-duplex"
+      "description": "Mode-aware readiness: exists for fifo/broadcast; both `a` and `b` listeners attached for full-duplex"
     }
   }
 }

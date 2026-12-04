@@ -5,6 +5,7 @@ mod worker;
 
 use super::policy::Recipients;
 use super::SharedQueue;
+use crate::runtime::sessions::SessionRegistry;
 
 /// RetryLater yields to the scheduler instead of spinning on unreachable listeners.
 enum Progress {
@@ -13,7 +14,7 @@ enum Progress {
     RetryLater,
 }
 
-pub(super) fn dispatch_queue(name: &str, queue: &SharedQueue) {
+pub(super) fn dispatch_queue(name: &str, queue: &SharedQueue, sessions: &SessionRegistry) {
     loop {
         let plan = {
             let Ok(mut state) = queue.lock() else { return };
@@ -22,13 +23,13 @@ pub(super) fn dispatch_queue(name: &str, queue: &SharedQueue) {
         let Some(plan) = plan else { return };
         let progress = match plan.recipients {
             Recipients::Broadcast(listeners) => {
-                broadcast::deliver(name, queue, &plan.event, &listeners)
+                broadcast::deliver(name, queue, sessions, &plan.event, &listeners)
             }
             Recipients::Fifo { max_attempts } => {
-                worker::deliver(name, queue, &plan.event, max_attempts)
+                worker::deliver(name, queue, sessions, &plan.event, max_attempts)
             }
             Recipients::Duplex { target_side } => {
-                duplex::deliver(name, queue, &plan.event, target_side)
+                duplex::deliver(name, queue, sessions, &plan.event, target_side)
             }
         };
         if matches!(progress, Progress::RetryLater) {

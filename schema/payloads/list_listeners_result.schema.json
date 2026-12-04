@@ -11,7 +11,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "queue", "host", "port", "mode", "failure_count", "active"],
+        "required": ["id", "queue", "session_id", "mode", "failure_count", "active"],
         "properties": {
           "id": {
             "type": "string",
@@ -20,13 +20,9 @@
           "queue": {
             "$ref": "common.schema.json#/$defs/QueueName"
           },
-          "host": {
-            "type": "string"
-          },
-          "port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535
+          "session_id": {
+            "type": "string",
+            "minLength": 1
           },
           "mode": {
             "$ref": "common.schema.json#/$defs/QueueMode"

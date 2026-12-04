@@ -22,8 +22,8 @@ class DispatchStrategy(StrEnum):
 
 
 class DuplexSide(StrEnum):
-    host = 'host'
-    device = 'device'
+    a = 'a'
+    b = 'b'
 
 
 @dataclass
@@ -103,8 +103,7 @@ class DeleteQueueResult:
 @dataclass
 class AttachListenerParams:
     queue: str
-    port: int
-    host: str | None = None
+    session_id: str
     exhaustion_timeout_ms: int | None = None
     max_retries: int | None = None
     side: DuplexSide | None = None
@@ -137,8 +136,7 @@ class ListListenersParams:
 class Listener:
     id: str
     queue: str
-    host: str
-    port: int
+    session_id: str
     mode: QueueMode
     failure_count: int
     active: bool

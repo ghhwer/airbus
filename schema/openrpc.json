@@ -138,7 +138,7 @@
     },
     {
       "name": "attach_listener",
-      "summary": "Attach a client-side port listener to a queue",
+      "summary": "Attach a WebSocket session as a push listener on a queue",
       "paramStructure": "by-name",
       "params": [
         {

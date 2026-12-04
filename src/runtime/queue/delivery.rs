@@ -1,16 +1,16 @@
-//! TCP request/acknowledgment transport, independent of queue dispatch mode.
+//! WebSocket session delivery for `on_event`, independent of queue dispatch mode.
 use super::ListenerRegistration;
 use crate::proto::payloads::{
-    ListenerEventParams, ListenerEventParamsId, ListenerEventResult, QueueName,
+    ListenerEventParams, ListenerEventParamsId, QueueName,
 };
 use crate::proto::rpc;
+use crate::runtime::sessions::SessionRegistry;
 use crate::runtime::UuidV7;
 use serde_json::Value;
-use std::io::{Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 pub(super) fn deliver_event(
+    sessions: &SessionRegistry,
     listener: &ListenerRegistration,
     queue: &str,
     event_id: UuidV7,
@@ -21,89 +21,80 @@ pub(super) fn deliver_event(
         id: ListenerEventParamsId::try_from(event_id.to_string()).map_err(|e| e.to_string())?,
         event: serde_json::from_value(event.clone()).map_err(|e| e.to_string())?,
     };
+    let request_id = Value::from(1);
     let payload = rpc::request_with_params(
         "on_event",
         serde_json::to_value(params).map_err(|e| e.to_string())?,
-        Value::from(1),
+        request_id.clone(),
     );
     let body = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
-
     let timeout = Duration::from_secs(2).min(listener.exhaustion_timeout);
-    let addr_str = format!("{}:{}", listener.host, listener.port);
-    let addr: SocketAddr = match addr_str.parse() {
-        Ok(a) => a,
-        Err(_) => match addr_str.to_socket_addrs() {
-            Ok(mut addrs) => match addrs.next() {
-                Some(a) => a,
-                None => return Err(format!("cannot resolve address: {addr_str}")),
-            },
-            Err(e) => return Err(format!("cannot resolve address {addr_str}: {e}")),
-        },
-    };
-
-    let mut stream = TcpStream::connect_timeout(&addr, timeout)
-        .map_err(|e| format!("connect failed to {addr}: {e}"))?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|e| e.to_string())?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|e| e.to_string())?;
-
-    stream.write_all(&body).map_err(|e| e.to_string())?;
-    let _ = stream.shutdown(Shutdown::Write);
-
-    let mut resp_bytes = Vec::new();
-    stream
-        .read_to_end(&mut resp_bytes)
-        .map_err(|e| e.to_string())?;
-
-    rpc::decode_response::<ListenerEventResult>(&resp_bytes, &Value::from(1))?;
-
-    Ok(())
+    sessions.deliver(&listener.session_id, &body, request_id, timeout)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::sessions::run_websocket_session;
     use std::net::TcpListener;
+    use std::thread;
+    use std::time::Duration;
+    use tungstenite::{accept, connect, Message};
 
     #[test]
-    fn rejects_invalid_acknowledgments_over_tcp() {
-        for reply in [
-            r#"{"id":1,"result":{"status":"ok"}}"#,
-            r#"{"jsonrpc":"1.0","id":1,"result":{"status":"ok"}}"#,
-            r#"{"jsonrpc":"2.0","id":2,"result":{"status":"ok"}}"#,
-            r#"{"jsonrpc":"2.0","id":1,"result":null}"#,
-            r#"{"jsonrpc":"2.0","id":1,"result":{"status":"wrong"}}"#,
-        ] {
-            let socket = TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = socket.local_addr().unwrap().port();
-            let peer = std::thread::spawn(move || {
-                let (mut stream, _) = socket.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
-                let mut request = Vec::new();
-                stream.read_to_end(&mut request).unwrap();
-                stream.write_all(reply.as_bytes()).unwrap();
+    fn delivers_on_event_over_websocket_session() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let sessions = SessionRegistry::new();
+        let sessions_accept = sessions.clone();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let ws = accept(stream).unwrap();
+            run_websocket_session(ws, sessions_accept, |_| {});
+        });
+
+        let (mut ws, _) = connect(format!("ws://{addr}")).unwrap();
+        let hello = match ws.read().unwrap() {
+            Message::Text(t) => t,
+            other => panic!("expected hello text, got {other:?}"),
+        };
+        let doc: Value = serde_json::from_str(&hello).unwrap();
+        let session_id = doc["session_id"].as_str().unwrap().to_string();
+
+        let registration = ListenerRegistration::new(
+            UuidV7::generate(),
+            session_id,
+            3,
+            Duration::from_secs(5),
+            None,
+        );
+
+        let client = thread::spawn(move || {
+            let msg = ws.read().unwrap();
+            let Message::Text(text) = msg else {
+                panic!("expected on_event text");
+            };
+            let req: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(req["method"], "on_event");
+            let ack = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": req["id"],
+                "result": {"status": "ok"}
             });
-            let listener = ListenerRegistration::new(
-                UuidV7::generate(),
-                "127.0.0.1".into(),
-                port,
-                3,
-                Duration::from_secs(2),
-                None,
-            );
-            let result = deliver_event(
-                &listener,
-                "demo",
-                UuidV7::generate(),
-                &serde_json::json!({"n":1}),
-            );
-            peer.join().unwrap();
-            assert!(result.is_err(), "accepted invalid acknowledgment: {reply}");
-        }
+            ws.send(Message::Text(ack.to_string())).unwrap();
+            let _ = ws.close(None);
+        });
+
+        deliver_event(
+            &sessions,
+            &registration,
+            "jobs",
+            UuidV7::generate(),
+            &serde_json::json!({"n": 1}),
+        )
+        .unwrap();
+
+        client.join().unwrap();
+        server.join().unwrap();
     }
 }
