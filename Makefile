@@ -6,8 +6,7 @@ HTTP_URL ?= 0.0.0.0:9098
 RESOURCES ?= $(CURDIR)/resources/ui
 
 .PHONY: all clean run setup client test test-unit test-integration \
-	generate build check-protocol docker docker-run publish-client publish-client-rs \
-	pack-client-embedded help
+	generate build check-protocol docker docker-run publish-client publish-client-rs help
 
 all: build
 
@@ -17,12 +16,11 @@ help:
 	@echo "  make run                   HTTP UI + /rpc + /ws"
 	@echo "  make setup                 uv sync (workspace + client-py)"
 	@echo "  make test                  protocol checks + unit + py/rs integration"
-	@echo "  make generate              regenerate Rust/Python/embedded payloads from schema"
+	@echo "  make generate              regenerate Rust/Python payloads from schema"
 	@echo "  make docker                build container image airbus:local"
 	@echo "  make docker-run            run container (9098 HTTP/WS)"
 	@echo "  make publish-client        build+publish airbus-client wheel (needs UV_PUBLISH_*)"
 	@echo "  make publish-client-rs     cargo publish -p airbus-client (crates.io)"
-	@echo "  make pack-client-embedded  zip Arduino/ESP32 PIO release asset → dist/"
 
 build:
 	mkdir -p $(TARGET_DIR)
@@ -77,9 +75,6 @@ publish-client: setup
 publish-client-rs:
 	cargo publish -p airbus-client --dry-run
 	cargo publish -p airbus-client
-
-pack-client-embedded:
-	python3 scripts/pack_embedded_client.py --out-dir dist
 
 clean:
 	cargo clean

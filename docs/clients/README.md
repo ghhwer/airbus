@@ -1,23 +1,22 @@
 # Airbus clients
 
 Language SDKs for the Airbus JSON-RPC event bus over HTTP `POST /rpc` + WebSocket
-`GET /ws` on `:9098`. The daemon is distributed separately — install a client, point it at
+`GET /rpc/ws` on `:9098`. The daemon is distributed separately — install a client, point it at
 a running Airbus, then publish and listen.
 
 
-| Client             | Package                     | Docs                       |
-| ------------------ | --------------------------- | -------------------------- |
-| Python             | `airbus-client` (PyPI)      | [python.md](python.md)     |
-| Rust (async Tokio) | `airbus-client` (crates.io) | [rust.md](rust.md)         |
-| Arduino / ESP32    | GitHub Release zip          | [embedded.md](embedded.md) |
+| Client             | Package                     | Docs                   |
+| ------------------ | --------------------------- | ---------------------- |
+| Python             | `airbus-client` (PyPI)      | [python.md](python.md) |
+| Rust (async Tokio) | `airbus-client` (crates.io) | [rust.md](rust.md)     |
 
 
 ## Shared concepts
 
 - **Endpoint**: `AIRBUS_URL=http(s)://host[:port]` (default `http://127.0.0.1:9098`).
 - **Queue handle**: thin `Queue` / typed RPC wrappers for create, post, attach, readiness.
-- **Raw RPC**: typed `*Params` / `*Result` (or ArduinoJson structs) for every OpenRPC method.
-- **Push delivery**: clients open `GET /ws`, receive a `session_id`, then `attach_listener`;
+- **Raw RPC**: typed `*Params` / `*Result` for every OpenRPC method.
+- **Push delivery**: clients open `GET /rpc/ws`, receive a `session_id`, then `attach_listener`;
   the daemon pushes `on_event` on that session (no dial-back).
 
 Queue modes and dispatch rules: [Queues & Dispatch](../queues-and-dispatch.md).
@@ -27,7 +26,7 @@ Framing / codegen: [Protocol](../protocol.md). Methods & payloads: [`schema/open
 
 ```bash
 docker run --rm -p 9098:9098 ghcr.io/ghhwer/airbus:latest
-# AIRBUS_URL=http://127.0.0.1:9098 — UI + /rpc + /ws
+# AIRBUS_URL=http://127.0.0.1:9098 — UI + /rpc + /rpc/ws
 ```
 
 Kubernetes / Ingress: expose the HTTP port only; terminate TLS so clients use `https` /

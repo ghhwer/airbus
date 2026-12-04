@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" role="img" aria-labelledby="title desc">
   <title id="title">Airbus overview</title>
-  <desc id="desc">Multiple devices share Airbus over HTTP JSON-RPC and WebSocket push on port 9098. A browser hits the same HTTP debug UI.</desc>
+  <desc id="desc">Python and Rust clients share Airbus over HTTP JSON-RPC and WebSocket push on port 9098. A browser hits the same HTTP debug UI.</desc>
   <defs>
     <style>
       .canvas { fill: #f6f7f9; }
@@ -62,60 +62,52 @@
     </marker>
   </defs>
 
-  <rect class="canvas" width="760" height="360" rx="16"/>
+  <rect class="canvas" width="760" height="320" rx="16"/>
 
-  <!-- Devices -->
-  <g transform="translate(32, 28)">
+  <!-- Clients -->
+  <g transform="translate(32, 36)">
     <rect class="panel" width="200" height="64" rx="12"/>
     <text class="label" x="18" y="28">Python worker</text>
     <text class="sub" x="18" y="46">airbus-client</text>
   </g>
 
-  <g transform="translate(32, 108)">
+  <g transform="translate(32, 128)">
     <rect class="panel" width="200" height="64" rx="12"/>
     <text class="label" x="18" y="28">Rust service</text>
     <text class="sub" x="18" y="46">async RpcClient</text>
   </g>
 
-  <g transform="translate(32, 188)">
-    <rect class="panel" width="200" height="64" rx="12"/>
-    <text class="label" x="18" y="28">ESP32 board</text>
-    <text class="sub" x="18" y="46">embedded client</text>
-  </g>
-
-  <g transform="translate(32, 268)">
+  <g transform="translate(32, 220)">
     <rect class="panel" width="200" height="64" rx="12"/>
     <text class="label" x="18" y="28">Browser</text>
     <text class="sub" x="18" y="46">debug UI</text>
   </g>
 
   <!-- Shared bus spine -->
-  <path class="bus" d="M260 60 V220"/>
-  <circle class="dot" cx="260" cy="60" r="3.5"/>
-  <circle class="dot" cx="260" cy="140" r="3.5"/>
-  <circle class="dot" cx="260" cy="220" r="3.5"/>
+  <path class="bus" d="M260 68 V160"/>
+  <circle class="dot" cx="260" cy="68" r="3.5"/>
+  <circle class="dot" cx="260" cy="160" r="3.5"/>
 
-  <!-- Device stubs into bus -->
-  <path class="wire" d="M232 60 H260"/>
-  <path class="wire" d="M232 140 H260"/>
-  <path class="wire" d="M232 220 H260"/>
+  <!-- Client stubs into bus -->
+  <path class="wire" d="M232 68 H260"/>
+  <path class="wire" d="M232 160 H260"/>
 
   <!-- Bus into hub -->
-  <path class="wire" d="M260 140 H420" marker-end="url(#arrow)"/>
-  <g transform="translate(286, 112)">
-    <rect class="chip" width="116" height="24" rx="8"/>
-    <text class="chip-text" x="10" y="16">JSON-RPC TCP</text>
+  <path class="wire" d="M260 114 H420" marker-end="url(#arrow)"/>
+  <g transform="translate(274, 86)">
+    <rect class="chip" width="128" height="24" rx="8"/>
+    <text class="chip-text" x="8" y="16">HTTP /rpc + /ws</text>
   </g>
 
   <!-- Browser separate HTTP path -->
-  <path class="wire" d="M232 300 H340 V200 H420" marker-end="url(#arrow)"/>
-  <g transform="translate(286, 248)">
+  <path class="wire" d="M232 252 H340 V180 H420" marker-end="url(#arrow)"/>
+  <g transform="translate(286, 208)">
     <rect class="chip" width="92" height="24" rx="8"/>
     <text class="chip-text" x="14" y="16">HTTP /rpc</text>
   </g>
 
   <!-- Hub -->
-  <g transform="translate(440, 88)">
+  <g transform="translate(440, 68)">
     <rect class="hub" width="280" height="184" rx="18"/>
     <text class="hub-label" x="28" y="44">Airbus</text>
     <text class="hub-sub" x="28" y="68">shared event bus</text>
@@ -123,7 +115,7 @@
     <g transform="translate(28, 100)">
       <rect class="port" width="54" height="22" rx="6"/>
       <text class="port-text" x="10" y="15">:9098</text>
-      <text class="hub-sub" x="66" y="15">/rpc + /ws</text>
+      <text class="hub-sub" x="66" y="15">/rpc + /rpc/ws</text>
     </g>
     <g transform="translate(28, 136)">
       <rect class="port" width="54" height="22" rx="6"/>

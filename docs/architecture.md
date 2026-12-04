@@ -28,14 +28,14 @@ airbus/
 │   ├── wiring.rs       # Bind app handlers onto the RPC server
 │   ├── lib.rs
 │   └── main.rs         # CLI, bootstrap, signals
-└── client-*/           # Language SDKs (Python, Rust, embedded, …)
+└── client-*/           # Language SDKs (Python, Rust)
 ```
 
 
 | Layer                  | Path                           | Responsibility                                                                                            |
 | ---------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | **Schema**             | `schema/`                      | Payload JSON Schema and OpenRPC method catalog.                                                           |
-| **I/O & Transport**    | `src/io/`                      | HTTP (`POST /rpc` + `GET /ws` + static UI), RPC adapter into method calls. |
+| **I/O & Transport**    | `src/io/`                      | HTTP (`POST /rpc` + `GET /rpc/ws` + static UI), RPC adapter into method calls. |
 | **Protocol**           | `src/proto/`                   | JSON-RPC 2.0 envelopes and generated payload types.                                                       |
 | **Application**        | `src/app/`                     | Typed handlers: validate, call runtime, return generated results.                                         |
 | **Runtime**            | `src/runtime/`                 | Named queues, mode-aware dispatch, delivery/retries, WebSocket session push (`on_event`).                 |
@@ -61,7 +61,7 @@ airbus/
                      ┌───────────┴───────────┐
                      ▼                       ▼
            ┌─────────────────┐    ┌─────────────────┐
-           │ POST /rpc worker│    │ GET /ws session │
+           │ POST /rpc worker│    │ GET /rpc/ws session │
            └────────┬────────┘    └────────┬────────┘
                     └──────────┬───────────┘
                                ▼
@@ -83,7 +83,7 @@ airbus/
 
 ## Debug UI
 
-HTTP serves static assets from `resources/ui/`, `POST /rpc`, and `GET /ws`. The browser speaks native JSON-RPC — no REST translation layer.
+HTTP serves static assets from `resources/ui/`, `POST /rpc`, and `GET /rpc/ws`. The browser speaks native JSON-RPC — no REST translation layer.
 
 ## Related
 

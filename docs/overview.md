@@ -2,8 +2,8 @@
 
 ## Components
 
-- **Daemon** (`src/`): JSON-RPC event bus (HTTP `/rpc` + WebSocket `/ws`).
-- **Python / Rust / embedded clients**: published SDKs (PyPI, crates.io, Release zip).
+- **Daemon** (`src/`): JSON-RPC event bus (HTTP `/rpc` + WebSocket `/rpc/ws`).
+- **Python / Rust clients**: published SDKs (PyPI, crates.io).
 - **Debug UI** (`resources/ui/`): inspect queues and run RPC in the browser.
 - **Container**: [`ghcr.io/ghhwer/airbus`](https://github.com/ghhwer/airbus/pkgs/container/airbus).
 
@@ -11,8 +11,8 @@
 ┌─────────────────────────────────────────────────────────────────┐
 │                         Your application                        │
 │                                                                 │
-│   airbus-client (pip / crates.io / ESP32)                       │
-│     ── HTTP POST /rpc + WS /ws (:9098) ──▶ Airbus daemon        │
+│   airbus-client (pip / crates.io)                               │
+│     ── HTTP POST /rpc + WS /rpc/ws (:9098) ──▶ Airbus daemon    │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -26,7 +26,7 @@
 3. Push `on_event` delivery over WebSocket with acks, retries, timeouts
 4. Non-destructive `peek_events`
 5. Schema-first OpenRPC / JSON Schema; generated client types
-6. HTTP UI + `POST /rpc` + `GET /ws` on `:9098`
+6. HTTP UI + `POST /rpc` + `GET /rpc/ws` on `:9098`
 
 ## Quick start (consume)
 
@@ -61,7 +61,7 @@ Build/run from this repo: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## More docs
 
-- [Client usage](clients/README.md) — [Python](clients/python.md) · [Rust](clients/rust.md) · [Embedded](clients/embedded.md)
+- [Client usage](clients/README.md) — [Python](clients/python.md) · [Rust](clients/rust.md)
 - [Queues & Dispatch](queues-and-dispatch.md)
 - [Protocol](protocol.md) · [Architecture](architecture.md)
 - [AI agents (adopters)](agents/README.md)

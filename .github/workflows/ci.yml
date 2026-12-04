@@ -85,20 +85,3 @@ jobs:
           docker cp "${cid}:/airbus" ./airbus-ci
           docker rm "${cid}"
           cargo audit bin ./airbus-ci
-
-  client-embedded:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Pack Arduino/ESP32 release asset
-        run: python scripts/pack_embedded_client.py --out-dir dist
-      - name: Check Arduino/ESP32 asset layout
-        run: |
-          version="$(tr -d '[:space:]' < client-embedded/VERSION)"
-          unzip -l "dist/airbus-client-arduino-esp32-v${version}.zip" | grep -E 'library.json|include/airbus/embedded_rpc.h|include/airbus/embedded_listener.h|include/airbus/payloads.h|src/embedded_rpc.cpp'
-          ! unzip -l "dist/airbus-client-arduino-esp32-v${version}.zip" | grep -qi 'nlohmann\|transport_posix\|contracts.cpp\|CMakeLists'
-          ! test -f "dist/airbus-client-cpp-v${version}.zip"
-          ! test -f "dist/airbus-client-desktop-pio-v${version}.zip"

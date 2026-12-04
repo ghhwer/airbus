@@ -7,15 +7,14 @@ read `[../../CONTRIBUTING.md](../../CONTRIBUTING.md)`.
 ## Positioning (be honest)
 
 Airbus is a **lightweight in-process-memory event bus** exposed as JSON-RPC 2.0
-over HTTP (`POST /rpc`) with WebSocket push (`GET /ws`). One binary/container,
-schema-backed methods, clients for Python / async Rust / ESP32.
+over HTTP (`POST /rpc`) with WebSocket push (`GET /rpc/ws`). One binary/container,
+schema-backed methods, clients for Python and async Rust.
 
 
 | Need                                                        | Prefer Airbus?        | Prefer something else          |
 | ----------------------------------------------------------- | --------------------- | ------------------------------ |
 | Shared queues on one host / lab / small service             | Yes                   | —                              |
 | Fan-out, competing workers, or host↔device duplex           | Yes (three modes)     | —                              |
-| MCU + PC talking the same protocol                          | Yes (embedded client) | —                              |
 | Durable log, partitions, multi-DC, consumer groups at scale | No                    | Kafka, Pulsar, NATS JetStream  |
 | Disk-backed broker, AMQP, cloud managed queues              | No                    | RabbitMQ, SQS, cloud pubs/subs |
 | Cache + streams as a data plane                             | No                    | Redis / Redis Streams          |
@@ -29,12 +28,11 @@ of it. Not an enterprise ops product.
 ## What you get as a consumer
 
 1. **Daemon** — `ghcr.io/ghhwer/airbus` (or build from source; see CONTRIBUTE).
-2. **RPC** — HTTP `:9098` UI + `POST /rpc` + `GET /ws`.
-3. **Clients** — `pip install airbus-client`, `cargo add airbus-client`, ESP32
-  PlatformIO zip from GitHub Releases.
+2. **RPC** — HTTP `:9098` UI + `POST /rpc` + `GET /rpc/ws`.
+3. **Clients** — `pip install airbus-client`, `cargo add airbus-client`.
 4. **Queue modes** — `broadcast` (fan-out), `fifo` (+ optional
   `round_robin` / `single_node`), `full-duplex` (host/device sides).
-5. **Push listeners** — client opens `GET /ws`, gets `session_id`, attaches; daemon
+5. **Push listeners** — client opens `GET /rpc/ws`, gets `session_id`, attaches; daemon
   pushes `on_event` on that WebSocket (no dial-back).
 
 Endpoint env: `AIRBUS_URL=http://host:9098` (or `https://…` behind Ingress).
@@ -54,7 +52,7 @@ q.attach(lambda e: print(e["event"]))
 q.post({"type": "hello"})
 ```
 
-Language guides: `docs/clients/python.md`, `rust.md`, `embedded.md`. Semantics:
+Language guides: `docs/clients/python.md`, `rust.md`. Semantics:
 `docs/queues-and-dispatch.md`. Framing/codegen: `docs/protocol.md`. Method
 catalog: `schema/openrpc.json` + `schema/payloads/`.
 
@@ -68,8 +66,6 @@ payloads.
 ## Integration rules of thumb
 
 - Prefer `Queue` (create / post / attach / ready) in Python and Rust.
-- Embedded: `poll()` in `loop()`; re-`attach` after WiFi/daemon loss
-(`listener_is_active`).
 - `dispatch_strategy` only with `fifo`. `side` only with `full-duplex`.
 - Do not promise durability, clustering, or Kafka-class throughput in app design
 docs you generate for users.

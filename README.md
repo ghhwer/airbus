@@ -1,18 +1,17 @@
 # Airbus
 
-**Airbus** is a small JSON-RPC event bus over TCP. Single daemon (or container): Create named queues, publish events, and attach listeners
-that get push deliveries. 
-Easy to implement with typed clients for **Python**, **async Rust**, and
-**Arduino/ESP32**.
+**Airbus** is a small JSON-RPC event bus over HTTP. Single daemon (or container): Create named queues, publish events, and attach listeners
+that get push deliveries.
+Easy to implement with typed clients for **Python** and **async Rust**.
 
 Example use-cases:
 
-- An ESP32 and a Python process on a lab network exchanging sensor readings
-over a `full-duplex` queue
-- A few local workers competing for jobs on a `fifo` queue.
-- Service fan-out (`broadcast`) to several listeners on the same network or machine.
+- An agent and a control plane exchanging commands/telemetry on a `full-duplex` queue
+  (one `host` side, one `device` side)
+- A few local workers competing for jobs on a `fifo` queue
+- Service fan-out (`broadcast`) to several listeners on the same network or machine
 
-![Airbus: Python, Rust, and ESP32 share JSON-RPC over HTTP :9098 (/rpc + /ws)](docs/assets/overview.svg)
+![Airbus: Python and Rust share JSON-RPC over HTTP :9098 (/rpc + /rpc/ws)](docs/assets/overview.svg)
 
 ## What you get (and what you don’t)
 
@@ -26,7 +25,7 @@ over a `full-duplex` queue
   - host↔device cross-route (`full-duplex`)
 - Push delivery to listeners (daemon dials your port with `on_event` + ack),
 retries / timeouts, non-destructive `peek_events`
-- The same contract from Python, Rust, or an ESP32 sketch
+- The same contract from Python or Rust
 - A browser debug UI on `:9098`
 
 **Not a substitute for**
@@ -74,7 +73,7 @@ If you are an agent just go to: [docs/agents/](docs/agents/README.md).
 docker run --rm -p 9098:9098 ghcr.io/ghhwer/airbus:latest
 ```
 
-HTTP UI + `POST /rpc` + WebSocket `/ws` on **9098**
+HTTP UI + `POST /rpc` + WebSocket `/rpc/ws` on **9098**
 ([http://127.0.0.1:9098/](http://127.0.0.1:9098/)). Prefer
 `AIRBUS_URL=http://127.0.0.1:9098`.
 
@@ -93,8 +92,8 @@ q.attach(lambda e: print(e["event"]))
 q.post({"type": "hello"})
 ```
 
-Other languages: [Rust](docs/clients/rust.md) · [Arduino/ESP32](docs/clients/embedded.md) ·
-all clients in `[docs/clients/](docs/clients/README.md)`.
+Other languages: [Rust](docs/clients/rust.md) ·
+all clients in [`docs/clients/`](docs/clients/README.md).
 
 Want to contribute? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

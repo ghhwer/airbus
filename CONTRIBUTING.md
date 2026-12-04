@@ -22,7 +22,7 @@ repro / ask, what you expected, what happened.
 
 ```bash
 make setup && make build && make run
-# HTTP UI + /rpc + /ws :9098
+# HTTP UI + /rpc + /rpc/ws :9098
 ```
 
 ```bash
@@ -47,7 +47,7 @@ airbus --http [host:]port --resources DIR
 | `schema/` | Payload JSON Schema + OpenRPC — **source of truth** |
 | `scripts/` | Codegen + protocol boundary checks + release packing |
 | `src/` | Rust daemon (`app` / `io` / `proto` / `runtime`) |
-| `client-py/` / `client-rs/` / `client-embedded/` | Language clients |
+| `client-py/` / `client-rs/` | Language clients |
 | `resources/ui/` | Debug UI static assets |
 | `docs/` | Human docs; `docs/agents/` is for AI adopters |
 | `tests/` | Daemon / protocol tests |
@@ -60,7 +60,6 @@ Edit contracts under `schema/`, then:
 make generate
 # typify → src/proto/payloads.rs + client-rs/src/payloads.rs
 # datamodel-codegen → client-py/.../payloads.py
-# scripts → client-embedded/.../payloads.h
 ```
 
 Requires `cargo-typify` (`cargo install cargo-typify --version 0.8.0`) and
@@ -78,7 +77,6 @@ After tagging `v*`:
 | Container `ghcr.io/ghhwer/airbus` | `.github/workflows/publish-image.yml` |
 | PyPI `airbus-client` | `make publish-client` or publish-client workflow |
 | crates.io `airbus-client` | `make publish-client-rs` or publish-client-rs workflow |
-| ESP32 PlatformIO zip | `make pack-client-embedded` / publish-client-embedded workflow |
 
 ## Environment (dev / tests)
 

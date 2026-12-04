@@ -12,10 +12,10 @@ where envelope handling is allowed to live. Method names and payload shapes:
 | Transport | Framing Mechanism | Typical Endpoint |
 | --------- | ----------------- | ---------------- |
 | **HTTP** (RPC) | HTTP POST body (`application/json`) | `POST http://127.0.0.1:9098/rpc` |
-| **WebSocket** (push) | Text frames with JSON-RPC `on_event` | `ws://127.0.0.1:9098/ws` |
+| **WebSocket** (push) | Text frames with JSON-RPC `on_event` | `ws://127.0.0.1:9098/rpc/ws` |
 
 Production and Kubernetes should expose the **HTTP** port only (Ingress terminates TLS as
-`https` / `wss`). Clients open `GET /ws`, receive `{"session_id":…}`, then call
+`https` / `wss`). Clients open `GET /rpc/ws`, receive `{"session_id":…}`, then call
 `attach_listener` with that `session_id`. The daemon pushes `on_event` on the same socket.
 
 ## Enforced Protocol Boundaries
@@ -29,12 +29,11 @@ Enforced by `make lint-protocol` (and documented for contributors in CONTRIBUTIN
 2. **Never edit generated code**:
    - Rust: `src/proto/payloads.rs`, `client-rs/src/payloads.rs` (typify)
    - Python: `client-py/src/airbus_client/payloads.py` (datamodel-code-generator)
-   - Embedded: `client-embedded/include/airbus/payloads.h` (`scripts/generate_payloads.py`)
 3. **Envelope isolation** — construct/inspect `jsonrpc` / `id` / `method` / `params` /
    `result` / `error` only in:
    - Daemon: `src/proto/rpc.rs`
    - Clients: `client-rs/src/protocol.rs`, `airbus_client/protocol.py`,
-     `client-embedded` RPC/listener sources, `resources/ui/protocol.js`
+     `resources/ui/protocol.js`
    - Application, transport, and runtime must not touch wire fields directly.
 4. **Validation**: the daemon enforces payload types (serde decode). Language clients
    encode/decode generated types and check envelopes only — they do not ship schema
