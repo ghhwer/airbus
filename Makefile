@@ -16,7 +16,7 @@ help:
 	@echo "  make run                   HTTP UI + /rpc + /ws"
 	@echo "  make setup                 uv sync (workspace + client-py)"
 	@echo "  make test                  protocol checks + unit + py/rs integration"
-	@echo "  make generate              regenerate Rust/Python payloads from schema"
+	@echo "  make generate              regenerate payloads + client RPC methods from schema"
 	@echo "  make docker                build container image airbus:local"
 	@echo "  make docker-run            run container (9098 HTTP/WS)"
 	@echo "  make publish-client        build+publish airbus-client wheel (needs UV_PUBLISH_*)"
@@ -44,10 +44,12 @@ client: build setup
 
 generate: setup
 	uv run python scripts/generate_payloads.py
+	uv run python scripts/generate_client_methods.py
 
 check-protocol:
 	uv run python scripts/check_protocol_boundaries.py
 	uv run python scripts/generate_payloads.py --check
+	uv run python scripts/generate_client_methods.py --check
 
 test-unit:
 	cargo test -p airbus --lib
