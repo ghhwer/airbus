@@ -1,13 +1,13 @@
-"""Thin named-queue handle — ensure / delete / attach / post / readiness over Airbus RPC.
+"""Thin named-queue handle — ensure / delete / attach / post / readiness.
 
-Mode and side policy live in the Rust engine; this module wraps RPC and owns the
-WebSocket push session via ``EventListener``.
+Mode and side policy live in the Rust engine; this module wraps the public
+``Client`` and owns the WebSocket push session via ``EventListener``.
 
 Constructing a ``Queue`` **ensures** the named queue exists with the given ``mode``
 (and optional ``dispatch_strategy``): creates it if missing, or raises if it already
 exists with different config. That is a network round-trip.
 
-When ``client`` is omitted, uses ``RpcClient()`` (``AIRBUS_URL`` http(s) base preferred).
+When ``client`` is omitted, uses ``Client()`` (``configure`` / ``AIRBUS_URL``).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from airbus_client.client import Client
 from airbus_client.payloads import (
     CreateQueueParams,
     DeleteQueueParams,
@@ -36,17 +37,21 @@ class Queue:
         name: str,
         *,
         mode: QueueMode,
-        client: RpcClient | None = None,
+        client: Client | None = None,
         side: DuplexSide | None = None,
         dispatch_strategy: DispatchStrategy | None = None,
     ) -> None:
-        self._client = client if client is not None else RpcClient()
+        self._client = client if client is not None else Client()
         self.name = name
         self.mode = mode
         self.side = side
         self.dispatch_strategy = dispatch_strategy
         self._listener: EventListener | None = None
         self._ensure()
+
+    @property
+    def _rpc(self) -> RpcClient:
+        return self._client._rpc
 
     def _ensure(self) -> None:
         """Create the queue if missing; raise if it exists with different config."""
@@ -73,11 +78,14 @@ class Queue:
         exhaustion_timeout_ms: int | None = None,
         max_retries: int | None = None,
     ) -> EventListener:
-        """Attach a WebSocket listener. Raises RpcError if the queue does not exist."""
+        """Attach a push listener. Raises RpcError if the queue does not exist.
+
+        The SDK opens ``/rpc/ws``, holds ``session_id``, and registers the listener.
+        """
         if self._listener is not None:
             self.close()
         listener = EventListener(
-            self._client,
+            self._rpc,
             self.name,
             on_event,
             side=self.side,

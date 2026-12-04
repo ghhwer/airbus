@@ -82,8 +82,7 @@ After tagging `v*`:
 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
-| `AIRBUS_URL` | `http://127.0.0.1:9098` | Client HTTP base |
-| `AIRBUS_HOST` / `AIRBUS_PORT` | `127.0.0.1` / `9098` | Fallback when `AIRBUS_URL` unset |
+| `AIRBUS_URL` | `http://127.0.0.1:9098` | Client HTTP(S) base URI |
 | `AIRBUS_BIN` | `out/airbus` | Binary for tests / `start_server` |
 | `AIRBUS_HTTP_URL` | `0.0.0.0:9098` | HTTP listener (`make run`) |
 | `AIRBUS_RESOURCES` | `resources/ui` | Static UI assets |

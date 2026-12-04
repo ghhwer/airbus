@@ -1,8 +1,7 @@
 """Resolve the Airbus HTTP endpoint from the environment.
 
-Precedence: ``AIRBUS_URL`` (``http(s)://host[:port]``), else
-``AIRBUS_HOST`` / ``AIRBUS_PORT`` as ``http://host:port``, else
-``http://127.0.0.1:9098``.
+Precedence for the env layer: ``AIRBUS_URL`` (``http(s)://host[:port]``), else
+``http://127.0.0.1:9098``. Process ``configure()`` sits above this (see ``config``).
 """
 
 from __future__ import annotations
@@ -12,8 +11,7 @@ from urllib.parse import urlparse
 
 from airbus_client.ws import normalize_http_base
 
-_DEFAULT_HOST = "127.0.0.1"
-_DEFAULT_HTTP_PORT = 9098
+_DEFAULT_HTTP_BASE = "http://127.0.0.1:9098"
 
 
 def airbus_http_base() -> str:
@@ -26,9 +24,7 @@ def airbus_http_base() -> str:
                 "example: http://127.0.0.1:9098"
             )
         return normalize_http_base(url)
-    host = os.environ.get("AIRBUS_HOST", _DEFAULT_HOST)
-    port = int(os.environ.get("AIRBUS_PORT", str(_DEFAULT_HTTP_PORT)))
-    return f"http://{host}:{port}"
+    return _DEFAULT_HTTP_BASE
 
 
 def airbus_url() -> str:
@@ -37,12 +33,12 @@ def airbus_url() -> str:
 
 
 def default_local_http_base() -> str:
-    return f"http://{_DEFAULT_HOST}:{_DEFAULT_HTTP_PORT}"
+    return _DEFAULT_HTTP_BASE
 
 
 def tcp_peer_from_http_base(http_base: str) -> tuple[str, int]:
     parsed = urlparse(http_base)
-    host = parsed.hostname or _DEFAULT_HOST
+    host = parsed.hostname or "127.0.0.1"
     if parsed.port is not None:
         return host, parsed.port
     return host, 443 if parsed.scheme == "https" else 80

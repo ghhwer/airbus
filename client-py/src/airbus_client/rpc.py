@@ -35,7 +35,7 @@ from airbus_client.payloads import (
     QueueReadyResult,
 )
 from airbus_client.protocol import RpcError
-from airbus_client.ws import WebSocketClient, WebSocketError, http_base_to_ws_url, normalize_http_base
+from airbus_client.ws import WebSocketClient, WebSocketError, http_base_to_ws_url
 
 T = TypeVar("T")
 
@@ -264,16 +264,18 @@ class EventListener:
 
 
 class RpcClient:
+    """Internal HTTP JSON-RPC + WS URL helper. Prefer public ``Client`` / ``Queue``."""
+
     def __init__(
         self,
         timeout: float = 2.0,
         *,
         http_base: str | None = None,
     ) -> None:
-        from airbus_client.endpoint import airbus_http_base, tcp_peer_from_http_base
+        from airbus_client.config import resolve_http_base
+        from airbus_client.endpoint import tcp_peer_from_http_base
 
-        base = http_base if http_base is not None else airbus_http_base()
-        self.http_base = normalize_http_base(base)
+        self.http_base = resolve_http_base(http_base)
         self.host, self.port = tcp_peer_from_http_base(self.http_base)
         self.timeout = timeout
 

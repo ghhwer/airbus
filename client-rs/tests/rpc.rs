@@ -39,7 +39,7 @@ async fn server() -> ServerGuard {
 async fn test_ping() {
     let guard = server().await;
     let rpc = &guard.client;
-    let response = rpc.call("ping", None, Value::from(1)).await.unwrap();
+    let response = rpc.rpc().call("ping", None, Value::from(1)).await.unwrap();
     assert_eq!(response.get("jsonrpc").and_then(Value::as_str), Some("2.0"));
     assert_eq!(response.get("id"), Some(&Value::from(1)));
     assert_eq!(response.get("result").and_then(Value::as_str), Some("pong"));
@@ -51,7 +51,7 @@ async fn test_add() {
     let guard = server().await;
     let rpc = &guard.client;
     let response = rpc
-        .call("add", Some(json!([2, 3])), Value::from(1))
+        .rpc().call("add", Some(json!([2, 3])), Value::from(1))
         .await
         .unwrap();
     assert_eq!(response.get("result").and_then(Value::as_f64), Some(5.0));
@@ -61,7 +61,7 @@ async fn test_add() {
 #[tokio::test]
 async fn test_notification_has_no_response() {
     let guard = server().await;
-    guard.client.notify("ping", None).await.unwrap();
+    guard.client.rpc().notify("ping", None).await.unwrap();
 }
 
 #[tokio::test]
@@ -69,6 +69,7 @@ async fn test_method_not_found() {
     let guard = server().await;
     let response = guard
         .client
+        .rpc()
         .call("nope", None, Value::from(1))
         .await
         .unwrap();

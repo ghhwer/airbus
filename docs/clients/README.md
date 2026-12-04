@@ -13,11 +13,12 @@ a running Airbus, then publish and listen.
 
 ## Shared concepts
 
-- **Endpoint**: `AIRBUS_URL=http(s)://host[:port]` (default `http://127.0.0.1:9098`).
-- **Queue handle**: thin `Queue` / typed RPC wrappers for create, post, attach, readiness.
-- **Raw RPC**: typed `*Params` / `*Result` for every OpenRPC method.
-- **Push delivery**: clients open `GET /rpc/ws`, receive a `session_id`, then `attach_listener`;
-  the daemon pushes `on_event` on that session (no dial-back).
+- **Endpoint**: configure once via `AIRBUS_URL=http(s)://host[:port]` (default
+  `http://127.0.0.1:9098`) or in-process `configure` / `Client.from_url`.
+- **Public API**: `Client` + `Queue` — one entrypoint for RPC and push.
+- **Push delivery**: `Queue.attach` opens `/rpc/ws` and registers the listener; the SDK
+  holds `session_id` (apps never set it). Daemon pushes `on_event` on that session.
+- **Payloads**: generated `*Params` / `*Result` for typed admin helpers on `Client`.
 
 Queue modes and dispatch rules: [Queues & Dispatch](../queues-and-dispatch.md).
 Framing / codegen: [Protocol](../protocol.md). Methods & payloads: [`schema/openrpc.json`](../../schema/openrpc.json).

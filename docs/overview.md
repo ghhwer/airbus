@@ -54,8 +54,7 @@ Build/run from this repo: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 | Variable                      | Default                     | Purpose                                      |
 | ----------------------------- | --------------------------- | -------------------------------------------- |
-| `AIRBUS_URL`                  | `http://127.0.0.1:9098`     | Client HTTP base                             |
-| `AIRBUS_HOST` / `AIRBUS_PORT` | `127.0.0.1` / `9098`        | Fallback when `AIRBUS_URL` unset             |
+| `AIRBUS_URL`                  | `http://127.0.0.1:9098`     | Client HTTP(S) base URI                      |
 | `AIRBUS_BIN`                  | `out/airbus`                | Binary for tests / helpers (dev)             |
 | `AIRBUS_MAX_RPC_BODY_BYTES`   | `1048576` (1 MiB)           | Daemon cap for `POST /rpc` request bodies    |
 

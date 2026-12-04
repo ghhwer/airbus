@@ -1,23 +1,25 @@
-//! Thin named-queue handle — ensure / delete / attach / post / readiness over Airbus RPC.
+//! Thin named-queue handle — ensure / delete / attach / post / readiness.
 //!
 //! [`Queue::connect`] / [`Queue::connect_with`] **ensure** the named queue exists with
 //! the given [`QueueMode`] (and optional [`DispatchStrategy`]): create if missing, or
 //! error if it already exists with different config. That is a network round-trip.
 //!
-//! Push delivery uses a client-initiated WebSocket session (`/rpc/ws`).
+//! [`Queue::attach`] opens `/rpc/ws` and registers the listener; the SDK holds
+//! `session_id` internally.
 
+use crate::client::Client;
 use crate::payloads::{
     CreateQueueParams, DeleteQueueParams, DispatchStrategy, DuplexSide, EventObject,
     PostEventParams, QueueMode, QueueName, QueueReadyParams,
 };
 use crate::protocol::RpcError;
-use crate::rpc::{ClientError, EventListener, RpcClient};
+use crate::rpc::{ClientError, EventListener};
 use serde_json::{Map, Value};
 use std::future::Future;
 
 /// Named queue handle for any [`QueueMode`] (optional sticky duplex `side`).
 pub struct Queue {
-    client: RpcClient,
+    client: Client,
     pub name: String,
     pub mode: QueueMode,
     pub side: Option<DuplexSide>,
@@ -30,7 +32,7 @@ impl Queue {
     pub async fn connect(
         name: impl Into<String>,
         mode: QueueMode,
-        client: Option<RpcClient>,
+        client: Option<Client>,
     ) -> Result<Self, ClientError> {
         Self::connect_with(name, mode, None, client).await
     }
@@ -40,11 +42,11 @@ impl Queue {
         name: impl Into<String>,
         mode: QueueMode,
         dispatch_strategy: Option<DispatchStrategy>,
-        client: Option<RpcClient>,
+        client: Option<Client>,
     ) -> Result<Self, ClientError> {
         let client = match client {
             Some(c) => c,
-            None => RpcClient::from_env()?,
+            None => Client::from_env()?,
         };
         let q = Self {
             client,
@@ -105,7 +107,7 @@ impl Queue {
         if self.listener.is_some() {
             self.close().await;
         }
-        let mut listener = EventListener::new(self.client.clone(), self.name.clone());
+        let mut listener = EventListener::new(self.client.inner.clone(), self.name.clone());
         if let Some(side) = self.side {
             listener = listener.side(side);
         }

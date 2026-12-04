@@ -1,14 +1,20 @@
-"""Integration tests: spawn the Airbus binary and speak JSON-RPC over TCP."""
+"""Integration tests: spawn the Airbus binary and speak JSON-RPC over HTTP + WS."""
 
 from collections.abc import Iterator
 
 import pytest
 
+from airbus_client import Client, start_server
 from airbus_client.rpc import RpcClient
-from airbus_client.server import start_server
 
 
 @pytest.fixture(scope="module")
-def rpc() -> Iterator[RpcClient]:
-    with start_server() as client:
-        yield client
+def client() -> Iterator[Client]:
+    with start_server() as c:
+        yield c
+
+
+@pytest.fixture(scope="module")
+def rpc(client: Client) -> RpcClient:
+    """Private transport for protocol-level tests (not the public app API)."""
+    return client._rpc

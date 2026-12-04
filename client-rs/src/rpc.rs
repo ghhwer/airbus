@@ -1,8 +1,7 @@
 //! Async HTTP JSON-RPC client and WebSocket push-event listener.
 
-use crate::endpoint::{
-    airbus_http_base, http_base_to_ws_url, normalize_http_base, tcp_peer_from_http_base,
-};
+use crate::config::resolve_http_base;
+use crate::endpoint::{http_base_to_ws_url, normalize_http_base, tcp_peer_from_http_base};
 use crate::payloads::{
     AddParams, AddResult, AttachListenerParams, AttachListenerParamsSessionId, AttachListenerResult,
     CreateQueueParams, CreateQueueResult, DeleteQueueParams, DeleteQueueResult, DetachListenerParams,
@@ -461,7 +460,7 @@ impl Drop for EventListener {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct RpcClient {
     pub host: String,
     pub port: u16,
@@ -489,7 +488,7 @@ impl RpcClient {
     }
 
     pub fn from_env() -> Result<Self, ClientError> {
-        let base = airbus_http_base().map_err(ClientError::Other)?;
+        let base = resolve_http_base(None).map_err(ClientError::Other)?;
         Self::new("127.0.0.1", 0).with_http_base(base)
     }
 

@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from airbus_client.binary import airbus_bin
-from airbus_client.rpc import RpcClient
+from airbus_client.client import Client
 
 _HTTP_RE = re.compile(r"http listening on ([\d.]+):(\d+)")
 
@@ -26,8 +26,8 @@ def _resources_dir() -> Path:
 def start_server(
     http_bind: str = "127.0.0.1:0",
     timeout: float = 2.0,
-) -> Iterator[RpcClient]:
-    """Start Airbus with HTTP/WS; yield an HTTP ``RpcClient``."""
+) -> Iterator[Client]:
+    """Start Airbus with HTTP/WS; yield a public ``Client``."""
     resources = _resources_dir()
     proc = subprocess.Popen(
         [
@@ -43,7 +43,7 @@ def start_server(
     )
     try:
         http_host, http_port = _wait_for_http(proc, timeout)
-        yield RpcClient(http_base=f"http://{http_host}:{http_port}", timeout=timeout)
+        yield Client(url=f"http://{http_host}:{http_port}", timeout=timeout)
     finally:
         proc.terminate()
         try:

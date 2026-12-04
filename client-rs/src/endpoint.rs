@@ -1,14 +1,12 @@
 //! Resolve the Airbus HTTP endpoint from the environment.
 //!
-//! Precedence: `AIRBUS_URL` (`http(s)://host[:port]`), else
-//! `AIRBUS_HOST` / `AIRBUS_PORT` as `http://host:port`, else
-//! `http://127.0.0.1:9098`.
+//! Env layer: `AIRBUS_URL` (`http(s)://host[:port]`), else `http://127.0.0.1:9098`.
+//! Process [`crate::configure`] sits above this.
 
 use std::env;
 use url::Url;
 
-const DEFAULT_HOST: &str = "127.0.0.1";
-const DEFAULT_HTTP_PORT: u16 = 9098;
+const DEFAULT_HTTP_BASE: &str = "http://127.0.0.1:9098";
 
 pub fn airbus_http_base() -> Result<String, String> {
     if let Ok(url) = env::var("AIRBUS_URL") {
@@ -22,12 +20,7 @@ pub fn airbus_http_base() -> Result<String, String> {
             return normalize_http_base(url);
         }
     }
-    let host = env::var("AIRBUS_HOST").unwrap_or_else(|_| DEFAULT_HOST.to_string());
-    let port = env::var("AIRBUS_PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(DEFAULT_HTTP_PORT);
-    Ok(format!("http://{host}:{port}"))
+    Ok(DEFAULT_HTTP_BASE.to_string())
 }
 
 pub fn normalize_http_base(url: &str) -> Result<String, String> {

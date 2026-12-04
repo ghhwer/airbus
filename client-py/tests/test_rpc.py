@@ -15,6 +15,7 @@ from airbus_client.payloads import (
     PostEventParams,
     QueueMode,
 )
+from airbus_client import Client
 from airbus_client.rpc import RpcClient, RpcError
 
 UUID_V7 = re.compile(
@@ -182,7 +183,7 @@ def test_delete_queue(rpc: RpcClient) -> None:
     assert exc.value.code == -32602
 
 
-def test_listen_broadcast(rpc: RpcClient) -> None:
+def test_listen_broadcast(rpc: RpcClient, client: Client) -> None:
     queue = f"bcast-{uuid.uuid4()}"
     rpc.create_queue(CreateQueueParams(queue=queue, mode=QueueMode.broadcast))
 
@@ -190,8 +191,8 @@ def test_listen_broadcast(rpc: RpcClient) -> None:
     events_b: list[dict] = []
 
     with (
-        Queue(queue, mode=QueueMode.broadcast, client=rpc) as qa,
-        Queue(queue, mode=QueueMode.broadcast, client=rpc) as qb,
+        Queue(queue, mode=QueueMode.broadcast, client=client) as qa,
+        Queue(queue, mode=QueueMode.broadcast, client=client) as qb,
     ):
         qa.attach(events_a.append)
         qb.attach(events_b.append)
@@ -217,7 +218,7 @@ def test_listen_broadcast(rpc: RpcClient) -> None:
     assert len(listed_after.listeners) == 0
 
 
-def test_listen_competing_fifo(rpc: RpcClient) -> None:
+def test_listen_competing_fifo(rpc: RpcClient, client: Client) -> None:
     queue = f"fifo-{uuid.uuid4()}"
     rpc.create_queue(CreateQueueParams(queue=queue, mode=QueueMode.fifo))
 
@@ -225,8 +226,8 @@ def test_listen_competing_fifo(rpc: RpcClient) -> None:
     worker2_events: list[dict] = []
 
     with (
-        Queue(queue, mode=QueueMode.fifo, client=rpc) as w1,
-        Queue(queue, mode=QueueMode.fifo, client=rpc) as w2,
+        Queue(queue, mode=QueueMode.fifo, client=client) as w1,
+        Queue(queue, mode=QueueMode.fifo, client=client) as w2,
     ):
         w1.attach(worker1_events.append)
         w2.attach(worker2_events.append)
@@ -249,7 +250,7 @@ def test_listen_competing_fifo(rpc: RpcClient) -> None:
 
 @pytest.mark.parametrize("exhaust", [False, True])
 def test_broadcast_retries_only_unacknowledged_listeners(
-    rpc: RpcClient, exhaust: bool
+    rpc: RpcClient, client: Client, exhaust: bool
 ) -> None:
     queue = f"retry-{uuid.uuid4()}"
     rpc.create_queue(CreateQueueParams(queue=queue))
@@ -262,8 +263,8 @@ def test_broadcast_retries_only_unacknowledged_listeners(
             raise RuntimeError("temporary delivery failure")
 
     with (
-        Queue(queue, mode=QueueMode.broadcast, client=rpc) as healthy,
-        Queue(queue, mode=QueueMode.broadcast, client=rpc) as flaky,
+        Queue(queue, mode=QueueMode.broadcast, client=client) as healthy,
+        Queue(queue, mode=QueueMode.broadcast, client=client) as flaky,
     ):
         healthy.attach(healthy_events.append)
         flaky.attach(intermittent_listener, max_retries=2)
@@ -284,9 +285,9 @@ def test_broadcast_retries_only_unacknowledged_listeners(
         )
 
 
-def test_failed_listener_start_cleans_up(rpc: RpcClient) -> None:
+def test_failed_listener_start_cleans_up(rpc: RpcClient, client: Client) -> None:
     name = f"missing-{uuid.uuid4()}"
-    q = Queue(name, mode=QueueMode.broadcast, client=rpc)
+    q = Queue(name, mode=QueueMode.broadcast, client=client)
     rpc.delete_queue(DeleteQueueParams(queue=name))
     with pytest.raises(RpcError, match="does not exist"):
         q.attach(lambda _e: None)
@@ -295,9 +296,9 @@ def test_failed_listener_start_cleans_up(rpc: RpcClient) -> None:
     assert len(rpc.list_listeners().listeners) == 0
 
 
-def test_server_listener_eviction_on_session_close(rpc: RpcClient) -> None:
+def test_server_listener_eviction_on_session_close(rpc: RpcClient, client: Client) -> None:
     queue = f"exhaust-{uuid.uuid4()}"
-    q = Queue(queue, mode=QueueMode.fifo, client=rpc)
+    q = Queue(queue, mode=QueueMode.fifo, client=client)
     listener = q.attach(lambda _e: None)
     assert len(rpc.list_listeners(ListListenersParams(queue=queue)).listeners) == 1
 
@@ -319,9 +320,9 @@ def test_server_listener_eviction_on_session_close(rpc: RpcClient) -> None:
     listener.close()
 
 
-def test_broadcast_retains_event_when_listener_dies_and_evicts(rpc: RpcClient) -> None:
+def test_broadcast_retains_event_when_listener_dies_and_evicts(rpc: RpcClient, client: Client) -> None:
     queue = f"retain-{uuid.uuid4()}"
-    q = Queue(queue, mode=QueueMode.broadcast, client=rpc)
+    q = Queue(queue, mode=QueueMode.broadcast, client=client)
     listener = q.attach(lambda _e: None, max_retries=2, exhaustion_timeout_ms=100)
 
     # Kill the WebSocket before posting so the session is gone and the listener detaches.
@@ -342,7 +343,7 @@ def test_broadcast_retains_event_when_listener_dies_and_evicts(rpc: RpcClient) -
     assert peek.events[0].id == posted.id
 
     received: list[dict] = []
-    with Queue(queue, mode=QueueMode.broadcast, client=rpc) as q2:
+    with Queue(queue, mode=QueueMode.broadcast, client=client) as q2:
         q2.attach(received.append)
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:

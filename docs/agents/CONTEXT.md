@@ -32,12 +32,13 @@ of it. Not an enterprise ops product.
 3. **Clients** — `pip install airbus-client`, `cargo add airbus-client`.
 4. **Queue modes** — `broadcast` (fan-out), `fifo` (+ optional
   `round_robin` / `single_node`), `full-duplex` (sides `a`/`b`).
-5. **Push listeners** — client opens `GET /rpc/ws`, gets `session_id`, attaches; daemon
-  pushes `on_event` on that WebSocket (no dial-back).
+5. **Push listeners** — use `Queue.attach`; the SDK opens `/rpc/ws`, holds
+  `session_id`, and registers the listener. Daemon pushes `on_event` (no dial-back).
 
-Endpoint env: `AIRBUS_URL=http://host:9098` (or `https://…` at a TLS-terminating
-edge). Python SDK supports `https`/`wss`; Rust SDK is plaintext-only today — use
-`http://` to the daemon or post-termination hop.
+Endpoint: `AIRBUS_URL=http://host:9098` (or `https://…` at a TLS-terminating edge),
+or in-process `configure` / `Client.from_url`. Prefer public `Client` + `Queue` — do
+not drive raw RPC attach or `session_id` yourself. Python supports `https`/`wss`;
+Rust is plaintext-only today — use `http://` to the daemon or post-termination hop.
 
 ## Minimal adopt path
 
@@ -62,8 +63,8 @@ catalog: `schema/openrpc.json` + `schema/payloads/`.
 
 `ping`, `add`, `create_queue`, `delete_queue`, `post_event`, `list_queues`,
 `peek_events`, `attach_listener`, `detach_listener`, `list_listeners`,
-`queue_ready`. Prefer typed SDK helpers (`Queue` / `RpcClient`) over inventing
-payloads.
+`queue_ready`. Prefer typed SDK helpers (`Client` / `Queue`) over inventing
+payloads; do not drive `session_id` or raw attach from app code.
 
 ## Integration rules of thumb
 

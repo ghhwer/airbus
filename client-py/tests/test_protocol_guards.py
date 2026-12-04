@@ -120,7 +120,7 @@ def test_generated_result_decode_rejects_invalid_enum(monkeypatch):
         },
     ],
 )
-def test_listener_rejects_invalid_requests_before_callback(rpc, document):
+def test_listener_rejects_invalid_requests_before_callback(rpc, client, document):
     import json
 
     from airbus_client.payloads import CreateQueueParams
@@ -129,7 +129,7 @@ def test_listener_rejects_invalid_requests_before_callback(rpc, document):
 
     events = []
     rpc.create_queue(CreateQueueParams(queue="demo"))
-    with Queue("demo", mode=QueueMode.broadcast, client=rpc) as q:
+    with Queue("demo", mode=QueueMode.broadcast, client=client) as q:
         listener = q.attach(events.append)
         assert listener._ws is not None
         listener._ws.send_text(json.dumps(document))
@@ -187,6 +187,7 @@ def test_openrpc_methods_match_server_routes_and_client_methods():
     }
     routes = set(re.findall(r'server\.route\("([^"]+)"', (ROOT / "src/wiring.rs").read_text()))
     assert routes == server_methods
+    # Internal transport still implements every server OpenRPC method.
     assert all(callable(getattr(RpcClient, name, None)) for name in server_methods)
 
 

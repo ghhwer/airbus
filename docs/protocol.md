@@ -16,9 +16,9 @@ where envelope handling is allowed to live. Method names and payload shapes:
 
 The daemon itself speaks **plain** HTTP/WS only. Production and Kubernetes should expose
 the HTTP port behind an edge proxy (Ingress / NGINX / MetalLB+TLS) that terminates TLS as
-`https` / `wss` and forwards plaintext to `:9098`. Clients open `GET /rpc/ws`, receive
-`{"session_id":…}`, then call `attach_listener` with that `session_id`. The daemon pushes
-`on_event` on the same socket.
+`https` / `wss` and forwards plaintext to `:9098`. Language SDKs open `GET /rpc/ws`, hold
+the hello `session_id`, and call `attach_listener` internally (`Queue.attach`). The daemon
+pushes `on_event` on the same socket.
 
 ## Enforced Protocol Boundaries
 

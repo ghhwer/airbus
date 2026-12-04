@@ -1,7 +1,7 @@
 //! Spawn a disposable Airbus daemon for integration tests.
 
 use crate::binary::airbus_bin;
-use crate::rpc::RpcClient;
+use crate::client::Client;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -14,11 +14,11 @@ const HTTP_PREFIX: &str = "http listening on ";
 /// Guard that terminates the child process on drop.
 pub struct ServerGuard {
     child: Child,
-    pub client: RpcClient,
+    pub client: Client,
 }
 
 impl ServerGuard {
-    pub fn client(&self) -> &RpcClient {
+    pub fn client(&self) -> &Client {
         &self.client
     }
 }
@@ -39,7 +39,7 @@ fn resources_dir() -> PathBuf {
         .join("ui")
 }
 
-/// Start Airbus with HTTP/WS; return an HTTP [`RpcClient`].
+/// Start Airbus with HTTP/WS; return a public [`Client`].
 pub async fn start_server() -> Result<ServerGuard, Box<dyn std::error::Error + Send + Sync>> {
     start_server_with("127.0.0.1:0", Duration::from_secs(2)).await
 }
@@ -66,9 +66,7 @@ pub async fn start_server_with(
         .await
         .map_err(|_| "timed out waiting for airbus http listen line")??;
 
-    let client = RpcClient::new(host.clone(), port)
-        .with_http_base(format!("http://{host}:{port}"))?
-        .with_timeout(wait);
+    let client = Client::from_url(&format!("http://{host}:{port}"))?.with_timeout(wait);
 
     Ok(ServerGuard { child, client })
 }

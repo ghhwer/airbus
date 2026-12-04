@@ -11,31 +11,17 @@ Queues in Airbus are named in-memory channels configured with specific delivery 
 
 Prefer the thin `Queue` handle: **constructing it requires `mode` and ensures** the
 queue (create if missing; error if it exists with a different mode/strategy). That is
-a network round-trip. Raw `RpcClient` + params remain available for advanced use:
+a network round-trip. Endpoint comes from `AIRBUS_URL` / `configure` / `Client`.
 
 ```python
-from airbus_client import Queue, QueueMode, DispatchStrategy
+from airbus_client import Client, Queue, QueueMode, DispatchStrategy
 
+client = Client()  # AIRBUS_URL or configure()
 q = Queue(
-    "pipeline_jobs",  # AIRBUS_URL=http://…:9098
+    "pipeline_jobs",
     mode=QueueMode.fifo,
+    client=client,
     dispatch_strategy=DispatchStrategy.round_robin,
-)
-```
-
-Equivalent raw RPC:
-
-```python
-from airbus_client import RpcClient
-from airbus_client.payloads import CreateQueueParams, QueueMode, DispatchStrategy
-
-client = RpcClient()  # same env defaults
-client.create_queue(
-    CreateQueueParams(
-        queue="pipeline_jobs",
-        mode=QueueMode.fifo,
-        dispatch_strategy=DispatchStrategy.round_robin,
-    )
 )
 ```
 
@@ -135,27 +121,22 @@ When a client calls `post_event`:
 
 ## Listener Architecture & Callbacks
 
-Airbus uses **client-initiated WebSocket push**: listeners open `GET /rpc/ws`, receive a
-`session_id`, then call `attach_listener`. The daemon pushes JSON-RPC `on_event` on that
-session (no dial-back).
+Airbus uses **client-initiated WebSocket push**. Apps call `Queue.attach`; the SDK opens
+`GET /rpc/ws`, holds `session_id`, and registers the listener. The daemon pushes JSON-RPC
+`on_event` on that session (no dial-back).
 
 ### 1. Attaching a Listener
 
-Prefer the thin `Queue` handle (opens `/rpc/ws` and attaches for you). Raw attach:
-
 ```python
-from airbus_client.payloads import AttachListenerParams
+from airbus_client import Queue, QueueMode
 
-# session_id comes from the WebSocket hello frame after GET /rpc/ws
-res = client.attach_listener(
-    AttachListenerParams(
-        queue="pipeline_jobs",
-        session_id=session_id,
-        max_retries=5,
-        exhaustion_timeout_ms=15000,
-    )
+q = Queue("pipeline_jobs", mode=QueueMode.fifo)
+listener = q.attach(
+    lambda event: print(event["event"]),
+    max_retries=5,
+    exhaustion_timeout_ms=15000,
 )
-listener_id = res.listener_id
+# SDK opens /rpc/ws and registers the listener; session_id stays inside the client
 ```
 
 ### 2. The `on_event` Callback
@@ -173,9 +154,7 @@ Failures are transport, timeout, or decode errors — not an application-level r
 When a worker shuts down, it detaches (and closes the WebSocket) to avoid further callbacks:
 
 ```python
-from airbus_client.payloads import DetachListenerParams
-
-client.detach_listener(DetachListenerParams(listener_id=listener_id))
+q.close()  # or listener.close() — detaches and closes the WebSocket
 ```
 
 ---
@@ -212,8 +191,10 @@ Airbus manages delivery failures automatically based on per-listener configurati
 Clients and monitoring tools can inspect queued events without consuming them using `peek_events`:
 
 ```python
+from airbus_client import Client
 from airbus_client.payloads import PeekEventsParams
 
+client = Client()
 peek = client.peek_events(PeekEventsParams(queue="pipeline_jobs", count=5))
 for item in peek.events:
     print(f"Event {item.id}: {item.event}")
@@ -225,7 +206,7 @@ The debug UI uses the same call to show live queue state without disrupting acti
 
 ## Python Integration Example
 
-Prefer the thin `Queue` handle (opens `/rpc/ws`, attaches with `session_id`, handles acks):
+Prefer the thin `Queue` handle (SDK opens `/rpc/ws`, attaches, handles acks):
 
 ```python
 from airbus_client import Queue, QueueMode
