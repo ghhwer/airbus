@@ -48,7 +48,7 @@ def test_rpc_client_uses_env_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_rpc_client_from_http_url() -> None:
     client = RpcClient.from_url("https://queue.example/rpc", timeout=3.0)
     assert client.http_base == "https://queue.example"
-    assert client.ws_url() == "wss://queue.example/ws"
+    assert client.ws_url() == "wss://queue.example/rpc/ws"
     assert client.timeout == 3.0
 
 
@@ -59,5 +59,5 @@ def test_rpc_client_from_tcp_url_rejected() -> None:
 
 def test_normalize_and_ws_helpers() -> None:
     assert normalize_http_base("http://127.0.0.1:9098/rpc") == "http://127.0.0.1:9098"
-    assert http_base_to_ws_url("http://127.0.0.1:9098") == "ws://127.0.0.1:9098/ws"
-    assert http_base_to_ws_url("https://prd.example") == "wss://prd.example/ws"
+    assert http_base_to_ws_url("http://127.0.0.1:9098") == "ws://127.0.0.1:9098/rpc/ws"
+    assert http_base_to_ws_url("https://prd.example") == "wss://prd.example/rpc/ws"

@@ -4,7 +4,7 @@
 //! the given [`QueueMode`] (and optional [`DispatchStrategy`]): create if missing, or
 //! error if it already exists with different config. That is a network round-trip.
 //!
-//! Push delivery uses a client-initiated WebSocket session (`/ws`).
+//! Push delivery uses a client-initiated WebSocket session (`/rpc/ws`).
 
 use crate::payloads::{
     CreateQueueParams, DeleteQueueParams, DispatchStrategy, DuplexSide, EventObject,

@@ -41,7 +41,7 @@ fn airbus_endpoint_from_http_url() {
 fn rpc_client_from_http_url() {
     let client = RpcClient::from_url("https://queue.example/rpc").unwrap();
     assert_eq!(client.http_base.as_deref(), Some("https://queue.example"));
-    assert_eq!(client.ws_url().unwrap(), "wss://queue.example/ws");
+    assert_eq!(client.ws_url().unwrap(), "wss://queue.example/rpc/ws");
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn normalize_and_ws_helpers() {
     );
     assert_eq!(
         http_base_to_ws_url("http://127.0.0.1:9098").unwrap(),
-        "ws://127.0.0.1:9098/ws"
+        "ws://127.0.0.1:9098/rpc/ws"
     );
     assert_eq!(
         tcp_peer_from_http_base("http://10.0.0.2:9098").unwrap(),

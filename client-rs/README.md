@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Endpoint defaults: `AIRBUS_URL=http://host:9098`. Push uses WebSocket `/ws`
+Endpoint defaults: `AIRBUS_URL=http://host:9098`. Push uses WebSocket `/rpc/ws`
 (no dial-back).
 
 The daemon is distributed separately (container image or `cargo`/`make build`).

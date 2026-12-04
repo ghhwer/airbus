@@ -53,7 +53,7 @@ pub fn http_base_to_ws_url(http_base: &str) -> Result<String, String> {
         out.push(':');
         out.push_str(&port.to_string());
     }
-    out.push_str("/ws");
+    out.push_str("/rpc/ws");
     Ok(out)
 }
 

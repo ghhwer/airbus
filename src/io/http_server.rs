@@ -1,4 +1,4 @@
-//! Minimal HTTP server: static files, JSON-RPC at POST /rpc, WebSocket push at GET /ws.
+//! Minimal HTTP server: static files, JSON-RPC at POST /rpc, WebSocket push at GET /rpc/ws.
 
 use super::{log, net};
 use crate::runtime::sessions::{run_websocket_session, SessionRegistry, SetReadTimeout};
@@ -48,7 +48,7 @@ impl SetReadTimeout for PrefixedStream {
     }
 }
 
-/// Accept HTTP connections. `POST /rpc` → `on_rpc`; `GET /ws` → WebSocket sessions;
+/// Accept HTTP connections. `POST /rpc` → `on_rpc`; `GET /rpc/ws` → WebSocket sessions;
 /// other `GET` → files under `resources`.
 pub fn serve_http<F, C>(
     host: &str,
@@ -125,7 +125,7 @@ fn handle_connection(
         .map_err(|e| e.to_string())?;
     let path_only = path.split('?').next().unwrap_or("/").to_string();
 
-    if method == "GET" && path_only == "/ws" && is_websocket_upgrade(&headers) {
+    if method == "GET" && path_only == "/rpc/ws" && is_websocket_upgrade(&headers) {
         let prefixed = PrefixedStream {
             prefix: Cursor::new(buffered),
             inner: stream,

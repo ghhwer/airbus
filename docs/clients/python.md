@@ -10,7 +10,7 @@ export AIRBUS_URL=http://127.0.0.1:9098
 Endpoint defaults: `AIRBUS_URL=http://host:9098`, or `AIRBUS_HOST` /
 `AIRBUS_PORT` as `http://host:port` (default `127.0.0.1:9098`).
 
-Push listeners open `GET /ws`, receive a `session_id`, and pass it to
+Push listeners open `GET /rpc/ws`, receive a `session_id`, and pass it to
 `attach_listener`. No dial-back / listen host is required.
 
 ## Quick start
@@ -99,7 +99,7 @@ Other methods: `delete_queue`, `attach_listener`, `detach_listener`, `list_liste
 
 Push delivery still goes through `Queue.attach` (reuse the client with
 `Queue("jobs", mode=..., client=client)`). Raw `attach_listener` registers a WebSocket
-`session_id` — open `/ws` yourself if you are not using `Queue.attach`.
+`session_id` — open `/rpc/ws` yourself if you are not using `Queue.attach`.
 
 ### Batches
 

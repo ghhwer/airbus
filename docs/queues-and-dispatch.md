@@ -134,18 +134,18 @@ When a client calls `post_event`:
 
 ## Listener Architecture & Callbacks
 
-Airbus uses **client-initiated WebSocket push**: listeners open `GET /ws`, receive a
+Airbus uses **client-initiated WebSocket push**: listeners open `GET /rpc/ws`, receive a
 `session_id`, then call `attach_listener`. The daemon pushes JSON-RPC `on_event` on that
 session (no dial-back).
 
 ### 1. Attaching a Listener
 
-Prefer the thin `Queue` handle (opens `/ws` and attaches for you). Raw attach:
+Prefer the thin `Queue` handle (opens `/rpc/ws` and attaches for you). Raw attach:
 
 ```python
 from airbus_client.payloads import AttachListenerParams
 
-# session_id comes from the WebSocket hello frame after GET /ws
+# session_id comes from the WebSocket hello frame after GET /rpc/ws
 res = client.attach_listener(
     AttachListenerParams(
         queue="pipeline_jobs",
@@ -224,7 +224,7 @@ The debug UI uses the same call to show live queue state without disrupting acti
 
 ## Python Integration Example
 
-Prefer the thin `Queue` handle (opens `/ws`, attaches with `session_id`, handles acks):
+Prefer the thin `Queue` handle (opens `/rpc/ws`, attaches with `session_id`, handles acks):
 
 ```python
 from airbus_client import Queue, QueueMode

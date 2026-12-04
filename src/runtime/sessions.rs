@@ -27,7 +27,7 @@ struct SessionEntry {
     cmd_tx: SyncSender<SessionCommand>,
 }
 
-/// Live WebSocket sessions keyed by `session_id` (from `/ws` hello).
+/// Live WebSocket sessions keyed by `session_id` (from `/rpc/ws` hello).
 #[derive(Clone, Default)]
 pub struct SessionRegistry {
     inner: Arc<Mutex<HashMap<String, SessionEntry>>>,

@@ -334,7 +334,7 @@ impl EventListener {
         self.events.lock().await.iter().cloned().collect()
     }
 
-    /// Open `/ws`, attach with `session_id`, and dispatch `on_event` frames.
+    /// Open `/rpc/ws`, attach with `session_id`, and dispatch `on_event` frames.
     pub(crate) async fn start<F, Fut>(mut self, on_event: F) -> Result<Self, ClientError>
     where
         F: Fn(Value) -> Fut + Send + Sync + 'static,

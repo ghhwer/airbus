@@ -16,7 +16,7 @@ class WebSocketError(RuntimeError):
 
 
 class WebSocketClient:
-    """Blocking WS client sufficient for Airbus `/ws` hello + on_event frames."""
+    """Blocking WS client sufficient for Airbus `/rpc/ws` hello + on_event frames."""
 
     def __init__(self, sock: socket.socket) -> None:
         self._sock = sock
@@ -147,11 +147,11 @@ class WebSocketClient:
 
 
 def http_base_to_ws_url(http_base: str) -> str:
-    """Derive ``ws(s)://…/ws`` from an HTTP(S) base such as ``http://host:9098``."""
+    """Derive ``ws(s)://…/rpc/ws`` from an HTTP(S) base such as ``http://host:9098``."""
     parsed = urlparse(http_base if "://" in http_base else f"http://{http_base}")
     scheme = "wss" if parsed.scheme == "https" else "ws"
     netloc = parsed.netloc or parsed.path
-    return f"{scheme}://{netloc}/ws"
+    return f"{scheme}://{netloc}/rpc/ws"
 
 
 def normalize_http_base(url: str) -> str:

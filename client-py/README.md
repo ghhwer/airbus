@@ -13,7 +13,7 @@ client = RpcClient()  # prefer AIRBUS_URL=http://127.0.0.1:9098
 assert client.ping() == "pong"
 ```
 
-Endpoint: `AIRBUS_URL=http://host:9098`. Push uses WebSocket `/ws` (no dial-back).
+Endpoint: `AIRBUS_URL=http://host:9098`. Push uses WebSocket `/rpc/ws` (no dial-back).
 
 The daemon is distributed separately (container image or `cargo`/`make build`).
 See the [repository README](https://github.com/ghhwer/airbus) for run instructions and

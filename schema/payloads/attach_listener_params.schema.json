@@ -12,7 +12,7 @@
     "session_id": {
       "type": "string",
       "minLength": 1,
-      "description": "WebSocket session id from GET /ws hello; daemon pushes on_event on that session"
+      "description": "WebSocket session id from GET /rpc/ws hello; daemon pushes on_event on that session"
     },
     "exhaustion_timeout_ms": {
       "type": "integer",

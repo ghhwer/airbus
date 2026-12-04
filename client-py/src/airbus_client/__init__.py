@@ -4,7 +4,7 @@ Import from this package root for application use. Wire ``*Params`` / ``*Result`
 types live under ``airbus_client.payloads`` for raw RPC. ``protocol``,
 ``binary``, and ``endpoint`` are operational internals.
 
-Endpoint defaults: ``AIRBUS_URL=http(s)://host[:port]`` (``POST /rpc`` + ``/ws``).
+Endpoint defaults: ``AIRBUS_URL=http(s)://host[:port]`` (``POST /rpc`` + ``/rpc/ws``).
 Prefer ``Queue(name, mode=...)`` which ensures the queue on construct (pass
 ``client=`` to reuse an ``RpcClient``).
 """

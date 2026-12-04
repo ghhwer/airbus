@@ -250,13 +250,13 @@ pub struct AttachListenerParams {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub max_retries: ::std::option::Option<u64>,
     pub queue: QueueName,
-    #[doc = "WebSocket session id from GET /ws hello; daemon pushes on_event on that session"]
+    #[doc = "WebSocket session id from GET /rpc/ws hello; daemon pushes on_event on that session"]
     pub session_id: AttachListenerParamsSessionId,
     #[doc = "Listener side for full-duplex queues; required when mode is full-duplex, rejected otherwise"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub side: ::std::option::Option<DuplexSide>,
 }
-#[doc = "WebSocket session id from GET /ws hello; daemon pushes on_event on that session"]
+#[doc = "WebSocket session id from GET /rpc/ws hello; daemon pushes on_event on that session"]
 #[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[serde(transparent)]
 pub struct AttachListenerParamsSessionId(::std::string::String);
