@@ -169,6 +169,7 @@ Requires an `airbus` binary (`AIRBUS_BIN`, default `out/airbus`).
 | ---- | ---- |
 | `Client`, `Queue`, `configure` | Public app API |
 | `payloads` | Generated `*Params` / `*Result` |
+| `methods` | Generated OpenRPC stubs (`impl RpcClient` / `Batch`) |
 | `rpc` / `endpoint` / `protocol` | SDK internals (not app API) |
 
 Package README: [`client-rs/README.md`](../../client-rs/README.md).

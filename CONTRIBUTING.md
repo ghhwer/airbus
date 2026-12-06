@@ -60,6 +60,7 @@ Edit contracts under `schema/`, then:
 make generate
 # typify → src/proto/payloads.rs + client-rs/src/payloads.rs
 # datamodel-codegen → client-py/.../payloads.py
+# openrpc → client-rs/src/methods.rs + client-py/.../methods.py
 ```
 
 Requires `cargo-typify` (`cargo install cargo-typify --version 0.8.0`) and

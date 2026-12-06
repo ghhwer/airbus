@@ -37,7 +37,7 @@ This is not the adopter brief.
 ## Working rules
 
 1. **Schema first** — extend `schema/openrpc.json` and `schema/payloads/`, then `make generate`. Commit generated outputs.
-2. **Never hand-edit** generated payloads (`src/proto/payloads.rs`, `client-rs/src/payloads.rs`, `client-py/.../payloads.py`).
+2. **Never hand-edit** generated payloads (`src/proto/payloads.rs`, `client-rs/src/payloads.rs`, `client-py/.../payloads.py`) or client method stubs (`client-rs/src/methods.rs`, `client-py/.../methods.py`).
 3. **Do not invent RPC methods** in clients or docs without schema + codegen.
 4. **Respect layers** in `src/`: `app` must not touch wire envelopes; stay inside existing `app` / `io` / `proto` / `runtime` boundaries (`make check-protocol` / `make test`).
 5. **Verify** with `make test` (and `make generate` when contracts change). Local loop: `make setup && make build && make run`.
