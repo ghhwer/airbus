@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -78,14 +79,14 @@ def test_callback_is_in_the_method_catalog():
     ],
 )
 def test_client_rejects_invalid_response_envelopes(monkeypatch, response):
-    client = RpcClient("127.0.0.1", 1)
+    client = RpcClient(http_base="http://127.0.0.1:1")
     monkeypatch.setattr(client, "_raw", lambda _: response)
     with pytest.raises(ValueError):
         client.call("ping")
 
 
 def test_generated_result_decode_rejects_invalid_enum(monkeypatch):
-    client = RpcClient("127.0.0.1", 1)
+    client = RpcClient(http_base="http://127.0.0.1:1")
     monkeypatch.setattr(
         client,
         "_raw",
@@ -119,18 +120,21 @@ def test_generated_result_decode_rejects_invalid_enum(monkeypatch):
         },
     ],
 )
-def test_listener_rejects_invalid_requests_before_callback(rpc, document):
+def test_listener_rejects_invalid_requests_before_callback(rpc, client, document):
+    import json
+
     from airbus_client.payloads import CreateQueueParams
 
     from airbus_client import QueueMode
 
     events = []
     rpc.create_queue(CreateQueueParams(queue="demo"))
-    with Queue("demo", mode=QueueMode.broadcast, client=rpc) as q:
+    with Queue("demo", mode=QueueMode.broadcast, client=client) as q:
         listener = q.attach(events.append)
-        response = RpcClient("127.0.0.1", listener.port)._raw(document)
+        assert listener._ws is not None
+        listener._ws.send_text(json.dumps(document))
+        time.sleep(0.2)
         assert events == []
-        assert "error" in response
 
 
 @pytest.mark.parametrize(
@@ -143,7 +147,7 @@ def test_listener_rejects_invalid_requests_before_callback(rpc, document):
     ],
 )
 def test_batch_rejects_unmatched_duplicate_or_malformed_responses(monkeypatch, responses):
-    client = RpcClient("127.0.0.1", 1)
+    client = RpcClient(http_base="http://127.0.0.1:1")
     monkeypatch.setattr(client, "_raw", lambda _: responses)
     with pytest.raises(ValueError), client.batch():
         client.ping()
@@ -183,6 +187,7 @@ def test_openrpc_methods_match_server_routes_and_client_methods():
     }
     routes = set(re.findall(r'server\.route\("([^"]+)"', (ROOT / "src/wiring.rs").read_text()))
     assert routes == server_methods
+    # Internal transport still implements every server OpenRPC method.
     assert all(callable(getattr(RpcClient, name, None)) for name in server_methods)
 
 

@@ -46,7 +46,8 @@
     "DuplexSide": {
       "title": "DuplexSide",
       "type": "string",
-      "enum": ["host", "device"]
+      "enum": ["a", "b"],
+      "description": "Neutral full-duplex seat labels. The application decides what each side means."
     },
     "DispatchStrategy": {
       "title": "DispatchStrategy",

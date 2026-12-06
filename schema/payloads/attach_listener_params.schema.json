@@ -4,18 +4,15 @@
   "title": "AttachListenerParams",
   "type": "object",
   "additionalProperties": false,
-  "required": ["queue", "port"],
+  "required": ["queue", "session_id"],
   "properties": {
     "queue": {
       "$ref": "common.schema.json#/$defs/QueueName"
     },
-    "port": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 65535
-    },
-    "host": {
-      "type": "string"
+    "session_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "WebSocket session id from GET /rpc/ws hello; daemon pushes on_event on that session"
     },
     "exhaustion_timeout_ms": {
       "type": "integer",
@@ -27,7 +24,7 @@
     },
     "side": {
       "$ref": "common.schema.json#/$defs/DuplexSide",
-      "description": "Listener side for full-duplex queues; required when mode is full-duplex, rejected otherwise"
+      "description": "Listener side (`a` or `b`) for full-duplex queues; required when mode is full-duplex, rejected otherwise. Meaning of each side is application-defined."
     }
   }
 }

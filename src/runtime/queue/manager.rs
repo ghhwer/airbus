@@ -1,6 +1,7 @@
 use super::dispatcher::Dispatcher;
 use super::{DispatchStrategy, ListenerRegistration, Queue, QueueMode, QueueRegistry, SharedQueue};
 use crate::proto::payloads::DuplexSide;
+use crate::runtime::sessions::SessionRegistry;
 use crate::runtime::UuidV7;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -11,8 +12,7 @@ use std::time::Duration;
 pub struct ListenerInfo {
     pub id: UuidV7,
     pub queue: String,
-    pub host: String,
-    pub port: u16,
+    pub session_id: String,
     pub mode: QueueMode,
     pub failure_count: u64,
     pub active: bool,
@@ -23,13 +23,22 @@ pub struct ListenerInfo {
 pub struct QueueManager {
     queues: QueueRegistry,
     dispatcher: Dispatcher,
+    sessions: SessionRegistry,
 }
 
 impl QueueManager {
-    pub fn new() -> Self {
+    pub fn new(sessions: SessionRegistry) -> Self {
         let queues = Arc::new(Mutex::new(HashMap::new()));
-        let dispatcher = Dispatcher::start(Arc::clone(&queues));
-        Self { queues, dispatcher }
+        let dispatcher = Dispatcher::start(Arc::clone(&queues), sessions.clone());
+        Self {
+            queues,
+            dispatcher,
+            sessions,
+        }
+    }
+
+    pub fn sessions(&self) -> &SessionRegistry {
+        &self.sessions
     }
 
     fn find_queue(&self, queue_name: &str) -> Result<SharedQueue, String> {
@@ -151,24 +160,24 @@ impl QueueManager {
         result
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn attach_listener(
         &self,
         queue_name: &str,
         listener_id: UuidV7,
-        host: String,
-        port: u16,
+        session_id: String,
         max_retries: u64,
         exhaustion_timeout: Duration,
         side: Option<DuplexSide>,
     ) -> Result<(), String> {
+        if !self.sessions.exists(&session_id) {
+            return Err(format!("session not found: {session_id}"));
+        }
         let queue = self.find_queue(queue_name)?;
         {
             let mut q = queue.lock().map_err(|_| "queue poisoned")?;
             q.attach_listener(ListenerRegistration::new(
                 listener_id,
-                host,
-                port,
+                session_id,
                 max_retries,
                 exhaustion_timeout,
                 side,
@@ -193,6 +202,27 @@ impl QueueManager {
         false
     }
 
+    /// Detach every listener bound to a closed WebSocket session.
+    pub fn detach_listeners_for_session(&self, session_id: &str) {
+        let map = match self.queues.lock() {
+            Ok(m) => m,
+            Err(_) => return,
+        };
+        for queue in map.values() {
+            if let Ok(mut q) = queue.lock() {
+                let stale: Vec<_> = q
+                    .listeners()
+                    .iter()
+                    .filter(|l| l.session_id == session_id)
+                    .map(|l| l.id)
+                    .collect();
+                for id in stale {
+                    q.detach_listener(&id);
+                }
+            }
+        }
+    }
+
     pub fn list_listeners(&self, filter_queue: Option<&str>) -> Vec<ListenerInfo> {
         let map = match self.queues.lock() {
             Ok(m) => m,
@@ -211,8 +241,7 @@ impl QueueManager {
                     out.push(ListenerInfo {
                         id: l.id,
                         queue: name.clone(),
-                        host: l.host.clone(),
-                        port: l.port,
+                        session_id: l.session_id.clone(),
                         mode,
                         failure_count: l.failure_count,
                         active: l.failure_count == 0,
@@ -228,6 +257,6 @@ impl QueueManager {
 
 impl Default for QueueManager {
     fn default() -> Self {
-        Self::new()
+        Self::new(SessionRegistry::new())
     }
 }

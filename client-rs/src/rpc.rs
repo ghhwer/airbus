@@ -1,29 +1,29 @@
-//! Async TCP JSON-RPC client and push-event listener.
+//! Async HTTP JSON-RPC client and WebSocket push-event listener.
 
-use crate::endpoint::{airbus_endpoint, parse_endpoint};
+use crate::config::resolve_http_base;
+use crate::endpoint::{http_base_to_ws_url, normalize_http_base, tcp_peer_from_http_base};
 use crate::payloads::{
-    AddParams, AddResult, AttachListenerParams, AttachListenerResult, CreateQueueParams,
-    CreateQueueResult, DeleteQueueParams, DeleteQueueResult, DetachListenerParams,
-    DetachListenerParamsListenerId, DetachListenerResult, DuplexSide, ListListenersParams,
-    ListListenersResult, ListQueuesResult, PeekEventsParams, PeekEventsResult, PingResult,
-    PostEventParams, PostEventResult, QueueReadyParams, QueueReadyResult,
+    AttachListenerParams, AttachListenerParamsSessionId, DetachListenerParams,
+    DetachListenerParamsListenerId, DuplexSide,
 };
 use crate::protocol::{self, OnEventDecode, ProtocolError, RpcError};
+use futures_util::{SinkExt, StreamExt};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::future::Future;
-use std::num::NonZeroU64;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
+use tokio_native_tls::TlsConnector;
+use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 type EventCallback = Arc<
     dyn Fn(Value) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync,
@@ -213,36 +213,8 @@ impl Batch {
         Ok(pending)
     }
 
-    pub fn ping(&mut self) -> Result<Pending<PingResult>, ClientError> {
-        self.enqueue_call("ping", None)
-    }
-
     pub fn notify_ping(&mut self) -> Result<(), ClientError> {
         self.enqueue_notify("ping", None)
-    }
-
-    pub fn create_queue(
-        &mut self,
-        params: &CreateQueueParams,
-    ) -> Result<Pending<CreateQueueResult>, ClientError> {
-        let wire = protocol::to_wire(params)?;
-        self.enqueue_call("create_queue", Some(wire))
-    }
-
-    pub fn post_event(
-        &mut self,
-        params: &PostEventParams,
-    ) -> Result<Pending<PostEventResult>, ClientError> {
-        let wire = protocol::to_wire(params)?;
-        self.enqueue_call("post_event", Some(wire))
-    }
-
-    pub fn peek_events(
-        &mut self,
-        params: &PeekEventsParams,
-    ) -> Result<Pending<PeekEventsResult>, ClientError> {
-        let wire = protocol::to_wire(params)?;
-        self.enqueue_call("peek_events", Some(wire))
     }
 
     pub async fn send(mut self) -> Result<(), ClientError> {
@@ -265,17 +237,15 @@ impl Batch {
     }
 }
 
-/// Local push-listener handle returned by [`crate::Queue::attach`].
+/// WebSocket push-listener handle returned by [`crate::Queue::attach`].
 pub struct EventListener {
     client: RpcClient,
     queue: String,
-    host: Option<String>,
     exhaustion_timeout_ms: Option<u64>,
     max_retries: Option<u64>,
     max_events: Option<usize>,
     side: Option<DuplexSide>,
-    listener: Option<TcpListener>,
-    port: u16,
+    session_id: Option<String>,
     listener_id: Option<String>,
     task: Option<JoinHandle<()>>,
     stop: Arc<Notify>,
@@ -288,25 +258,17 @@ impl EventListener {
         Self {
             client,
             queue,
-            host: None,
             exhaustion_timeout_ms: None,
             max_retries: None,
             max_events: None,
             side: None,
-            listener: None,
-            port: 0,
+            session_id: None,
             listener_id: None,
             task: None,
             stop: Arc::new(Notify::new()),
             events: Arc::new(Mutex::new(VecDeque::new())),
             on_event: None,
         }
-    }
-
-    /// Pin the callback host registered with Airbus (skips auto-discovery).
-    pub(crate) fn host(mut self, host: impl Into<String>) -> Self {
-        self.host = Some(host.into());
-        self
     }
 
     pub(crate) fn exhaustion_timeout_ms(mut self, ms: u64) -> Self {
@@ -329,8 +291,8 @@ impl EventListener {
         self
     }
 
-    pub fn port(&self) -> u16 {
-        self.port
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
     }
 
     pub fn listener_id(&self) -> Option<&str> {
@@ -341,32 +303,38 @@ impl EventListener {
         self.events.lock().await.iter().cloned().collect()
     }
 
-    /// Bind, attach, and start accepting `on_event` deliveries.
-    ///
-    /// When [`Self::host`] was not set, resolves a routable listen host toward the
-    /// client's Airbus peer (see [`crate::endpoint::resolve_listen_host`]).
+    /// Open `/rpc/ws`, attach with `session_id`, and dispatch `on_event` frames.
     pub(crate) async fn start<F, Fut>(mut self, on_event: F) -> Result<Self, ClientError>
     where
         F: Fn(Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), String>> + Send + 'static,
     {
-        let host = crate::endpoint::resolve_listen_host(
-            &self.client.host,
-            self.client.port,
-            self.host.as_deref(),
-        )
-        .map_err(ClientError::Other)?;
-        self.host = Some(host.clone());
-
-        let listener = TcpListener::bind((host.as_str(), 0)).await?;
-        self.port = listener.local_addr()?.port();
-        self.listener = Some(listener);
+        let ws_url = self.client.ws_url()?;
+        let (mut ws, _) = connect_async(&ws_url)
+            .await
+            .map_err(|e| ClientError::Other(format!("websocket connect failed: {e}")))?;
+        let hello = match ws.next().await {
+            Some(Ok(Message::Text(t))) => t,
+            other => {
+                return Err(ClientError::Other(format!(
+                    "expected websocket hello text, got {other:?}"
+                )));
+            }
+        };
+        let hello_doc: Value = serde_json::from_str(&hello)?;
+        let session_id = hello_doc
+            .get("session_id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ClientError::Other(format!("invalid websocket hello: {hello_doc}")))?
+            .to_string();
+        self.session_id = Some(session_id.clone());
         self.on_event = Some(Arc::new(move |event| Box::pin(on_event(event))));
 
-        let port = NonZeroU64::new(u64::from(self.port))
-            .ok_or_else(|| ClientError::Other("listener port must be non-zero".into()))?;
         let queue = self
             .queue
+            .parse()
+            .map_err(|e: crate::payloads::error::ConversionError| ClientError::Other(e.to_string()))?;
+        let session_id_typed: AttachListenerParamsSessionId = session_id
             .parse()
             .map_err(|e: crate::payloads::error::ConversionError| ClientError::Other(e.to_string()))?;
 
@@ -374,8 +342,7 @@ impl EventListener {
             .client
             .attach_listener(&AttachListenerParams {
                 queue,
-                port,
-                host: Some(host),
+                session_id: session_id_typed,
                 exhaustion_timeout_ms: self.exhaustion_timeout_ms,
                 max_retries: self.max_retries,
                 side: self.side,
@@ -384,13 +351,12 @@ impl EventListener {
         {
             Ok(result) => result,
             Err(err) => {
-                self.close().await;
+                let _ = ws.close(None).await;
                 return Err(err);
             }
         };
         self.listener_id = Some(attach.listener_id.to_string());
 
-        let tcp = self.listener.take().expect("listener bound");
         let stop = Arc::clone(&self.stop);
         let events = Arc::clone(&self.events);
         let on_event = Arc::clone(self.on_event.as_ref().unwrap());
@@ -399,18 +365,10 @@ impl EventListener {
             loop {
                 tokio::select! {
                     _ = stop.notified() => break,
-                    accepted = tcp.accept() => {
-                        let Ok((mut stream, _)) = accepted else { continue };
-                        let mut buf = Vec::new();
-                        if stream.read_to_end(&mut buf).await.is_err() {
-                            continue;
-                        }
-                        let body = String::from_utf8_lossy(&buf);
-                        let body = body.trim();
-                        if body.is_empty() {
-                            continue;
-                        }
-                        let reply = match protocol::decode_on_event(body) {
+                    next = ws.next() => {
+                        let Some(Ok(msg)) = next else { break };
+                        let Message::Text(text) = msg else { continue };
+                        let reply = match protocol::decode_on_event(&text) {
                             OnEventDecode::Reply(reply) => reply,
                             OnEventDecode::Event(decoded) => {
                                 {
@@ -432,13 +390,15 @@ impl EventListener {
                             }
                         };
                         if let Some(response) = reply {
-                            let bytes = serde_json::to_vec(&response).unwrap_or_default();
-                            let _ = stream.write_all(&bytes).await;
-                            let _ = stream.shutdown().await;
+                            let bytes = serde_json::to_string(&response).unwrap_or_default();
+                            if ws.send(Message::Text(bytes)).await.is_err() {
+                                break;
+                            }
                         }
                     }
                 }
             }
+            let _ = ws.close(None).await;
         }));
 
         Ok(self)
@@ -458,7 +418,6 @@ impl EventListener {
             task.abort();
             let _ = task.await;
         }
-        self.listener = None;
     }
 }
 
@@ -471,11 +430,12 @@ impl Drop for EventListener {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct RpcClient {
     pub host: String,
     pub port: u16,
     pub timeout: Duration,
+    pub http_base: Option<String>,
 }
 
 impl RpcClient {
@@ -484,22 +444,43 @@ impl RpcClient {
             host: host.into(),
             port,
             timeout: Duration::from_secs(2),
+            http_base: None,
         }
     }
 
+    pub fn with_http_base(mut self, http_base: impl Into<String>) -> Result<Self, ClientError> {
+        let base = normalize_http_base(&http_base.into()).map_err(ClientError::Other)?;
+        let (host, port) = tcp_peer_from_http_base(&base).map_err(ClientError::Other)?;
+        self.http_base = Some(base);
+        self.host = host;
+        self.port = port;
+        Ok(self)
+    }
+
     pub fn from_env() -> Result<Self, ClientError> {
-        let (host, port) = airbus_endpoint().map_err(ClientError::Other)?;
-        Ok(Self::new(host, port))
+        let base = resolve_http_base(None).map_err(ClientError::Other)?;
+        Self::new("127.0.0.1", 0).with_http_base(base)
     }
 
     pub fn from_url(url: &str) -> Result<Self, ClientError> {
-        let (host, port) = parse_endpoint(url).map_err(ClientError::Other)?;
-        Ok(Self::new(host, port))
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err(ClientError::Other(format!(
+                "Airbus URL must be http(s)://… (got {url:?}); example: http://127.0.0.1:9098"
+            )));
+        }
+        Self::new("127.0.0.1", 0).with_http_base(url)
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    pub fn ws_url(&self) -> Result<String, ClientError> {
+        let base = self.http_base.as_ref().ok_or_else(|| {
+            ClientError::Other("missing http_base; use from_env / from_url / with_http_base".into())
+        })?;
+        http_base_to_ws_url(base).map_err(ClientError::Other)
     }
 
     pub fn batch(&self) -> Batch {
@@ -511,21 +492,76 @@ impl RpcClient {
     }
 
     pub async fn raw_text(&self, text: &str) -> Result<Option<Value>, ClientError> {
+        if self.http_base.is_none() {
+            return Err(ClientError::Other(
+                "missing http_base; use from_env / from_url / with_http_base".into(),
+            ));
+        }
+        self.raw_http(text).await
+    }
+
+    async fn raw_http(&self, text: &str) -> Result<Option<Value>, ClientError> {
+        let base = self.http_base.as_ref().ok_or_else(|| {
+            ClientError::Other(
+                "missing http_base; use from_env / from_url / with_http_base".into(),
+            )
+        })?;
+        let use_tls = base.starts_with("https://");
         let connect = TcpStream::connect((self.host.as_str(), self.port));
-        let mut stream = timeout(self.timeout, connect)
+        let stream = timeout(self.timeout, connect)
             .await
             .map_err(|_| ClientError::Other("connect timed out".into()))??;
+        if use_tls {
+            let connector = native_tls::TlsConnector::new()
+                .map_err(|e| ClientError::Other(format!("tls connector: {e}")))?;
+            let connector = TlsConnector::from(connector);
+            let stream = timeout(self.timeout, connector.connect(&self.host, stream))
+                .await
+                .map_err(|_| ClientError::Other("tls handshake timed out".into()))?
+                .map_err(|e| ClientError::Other(format!("tls handshake failed: {e}")))?;
+            self.raw_http_on(stream, text).await
+        } else {
+            self.raw_http_on(stream, text).await
+        }
+    }
+
+    async fn raw_http_on<S>(&self, mut stream: S, text: &str) -> Result<Option<Value>, ClientError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        let host_header = if self.port == 80 || self.port == 443 {
+            self.host.clone()
+        } else {
+            format!("{}:{}", self.host, self.port)
+        };
+        let mut req = format!(
+            "POST /rpc HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            text.len()
+        );
+        req.push_str(text);
         let buf = timeout(self.timeout, async {
-            stream.write_all(text.as_bytes()).await?;
-            stream.shutdown().await?;
+            stream.write_all(req.as_bytes()).await?;
+            let _ = stream.shutdown().await;
             let mut buf = Vec::new();
             stream.read_to_end(&mut buf).await?;
             Ok::<_, ClientError>(buf)
         })
         .await
         .map_err(|_| ClientError::Other("rpc timed out".into()))??;
-
-        let body = String::from_utf8_lossy(&buf);
+        let raw = String::from_utf8_lossy(&buf);
+        let Some((head, body)) = raw.split_once("\r\n\r\n") else {
+            let body = raw.trim();
+            if body.is_empty() {
+                return Ok(None);
+            }
+            return Ok(Some(serde_json::from_str(body)?));
+        };
+        if !head.contains("200") && !head.contains("204") {
+            return Err(ClientError::Other(format!(
+                "HTTP RPC failed: {}",
+                head.lines().next().unwrap_or(head)
+            )));
+        }
         let body = body.trim();
         if body.is_empty() {
             Ok(None)
@@ -558,7 +594,11 @@ impl RpcClient {
         Ok(())
     }
 
-    async fn invoke<P, R>(&self, method: &str, params: Option<&P>) -> Result<R, ClientError>
+    pub(crate) async fn invoke<P, R>(
+        &self,
+        method: &str,
+        params: Option<&P>,
+    ) -> Result<R, ClientError>
     where
         P: Serialize,
         R: DeserializeOwned,
@@ -570,76 +610,5 @@ impl RpcClient {
         let response = self.call(method, wire, Value::from(1)).await?;
         let result = protocol::response_result(&response)?;
         Ok(protocol::decode_result(result)?)
-    }
-
-    pub async fn ping(&self) -> Result<PingResult, ClientError> {
-        self.invoke::<Value, _>("ping", None).await
-    }
-
-    pub async fn add(&self, params: AddParams) -> Result<AddResult, ClientError> {
-        self.invoke("add", Some(&params)).await
-    }
-
-    pub async fn create_queue(
-        &self,
-        params: &CreateQueueParams,
-    ) -> Result<CreateQueueResult, ClientError> {
-        self.invoke("create_queue", Some(params)).await
-    }
-
-    pub async fn delete_queue(
-        &self,
-        params: &DeleteQueueParams,
-    ) -> Result<DeleteQueueResult, ClientError> {
-        self.invoke("delete_queue", Some(params)).await
-    }
-
-    pub async fn post_event(
-        &self,
-        params: &PostEventParams,
-    ) -> Result<PostEventResult, ClientError> {
-        self.invoke("post_event", Some(params)).await
-    }
-
-    pub async fn list_queues(&self) -> Result<ListQueuesResult, ClientError> {
-        self.invoke::<Value, _>("list_queues", None).await
-    }
-
-    pub async fn peek_events(
-        &self,
-        params: &PeekEventsParams,
-    ) -> Result<PeekEventsResult, ClientError> {
-        self.invoke("peek_events", Some(params)).await
-    }
-
-    pub async fn attach_listener(
-        &self,
-        params: &AttachListenerParams,
-    ) -> Result<AttachListenerResult, ClientError> {
-        self.invoke("attach_listener", Some(params)).await
-    }
-
-    pub async fn detach_listener(
-        &self,
-        params: &DetachListenerParams,
-    ) -> Result<DetachListenerResult, ClientError> {
-        self.invoke("detach_listener", Some(params)).await
-    }
-
-    pub async fn list_listeners(
-        &self,
-        params: Option<&ListListenersParams>,
-    ) -> Result<ListListenersResult, ClientError> {
-        match params {
-            Some(p) => self.invoke("list_listeners", Some(p)).await,
-            None => self.invoke::<Value, _>("list_listeners", None).await,
-        }
-    }
-
-    pub async fn queue_ready(
-        &self,
-        params: &QueueReadyParams,
-    ) -> Result<QueueReadyResult, ClientError> {
-        self.invoke("queue_ready", Some(params)).await
     }
 }

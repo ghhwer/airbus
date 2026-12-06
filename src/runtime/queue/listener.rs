@@ -6,29 +6,26 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone)]
 pub struct ListenerRegistration {
     pub id: UuidV7,
-    pub host: String,
-    pub port: u16,
+    pub session_id: String,
     pub failure_count: u64,
     pub unreachable_since: Option<Instant>,
     pub max_retries: u64,
     pub exhaustion_timeout: Duration,
-    /// Set for full-duplex listeners (`host` / `device`).
+    /// Set for full-duplex listeners (`a` / `b`).
     pub side: Option<DuplexSide>,
 }
 
 impl ListenerRegistration {
     pub fn new(
         id: UuidV7,
-        host: String,
-        port: u16,
+        session_id: String,
         max_retries: u64,
         exhaustion_timeout: Duration,
         side: Option<DuplexSide>,
     ) -> Self {
         Self {
             id,
-            host,
-            port,
+            session_id,
             failure_count: 0,
             unreachable_since: None,
             max_retries,
@@ -58,8 +55,7 @@ mod tests {
     fn registration() -> ListenerRegistration {
         ListenerRegistration::new(
             UuidV7::generate(),
-            "127.0.0.1".into(),
-            12345,
+            "session-1".into(),
             2,
             Duration::from_secs(10),
             None,

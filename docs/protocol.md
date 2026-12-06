@@ -11,12 +11,14 @@ where envelope handling is allowed to live. Method names and payload shapes:
 
 | Transport | Framing Mechanism | Typical Endpoint |
 | --------- | ----------------- | ---------------- |
-| **TCP** | Newline-delimited JSON (`\n`) | `127.0.0.1:9097` |
-| **HTTP** | HTTP POST body (`application/json`) | `POST http://127.0.0.1:9098/rpc` |
+| **HTTP** (RPC) | HTTP POST body (`application/json`) | `POST http://127.0.0.1:9098/rpc` |
+| **WebSocket** (push) | Text frames with JSON-RPC `on_event` | `ws://127.0.0.1:9098/rpc/ws` |
 
-On TCP, each request or response is one JSON object terminated by `\n` (`0x0A`). Multiple
-requests may be pipelined on a persistent connection. HTTP uses a normal POST body (no
-newline framing).
+The daemon itself speaks **plain** HTTP/WS only. Production and Kubernetes should expose
+the HTTP port behind an edge proxy (Ingress / NGINX / MetalLB+TLS) that terminates TLS as
+`https` / `wss` and forwards plaintext to `:9098`. Language SDKs open `GET /rpc/ws`, hold
+the hello `session_id`, and call `attach_listener` internally (`Queue.attach`). The daemon
+pushes `on_event` on the same socket.
 
 ## Enforced Protocol Boundaries
 
@@ -29,12 +31,13 @@ Enforced by `make lint-protocol` (and documented for contributors in CONTRIBUTIN
 2. **Never edit generated code**:
    - Rust: `src/proto/payloads.rs`, `client-rs/src/payloads.rs` (typify)
    - Python: `client-py/src/airbus_client/payloads.py` (datamodel-code-generator)
-   - Embedded: `client-embedded/include/airbus/payloads.h` (`scripts/generate_payloads.py`)
+   - Client RPC method stubs: `client-rs/src/methods.rs`,
+     `client-py/src/airbus_client/methods.py` (from `schema/openrpc.json`)
 3. **Envelope isolation** — construct/inspect `jsonrpc` / `id` / `method` / `params` /
    `result` / `error` only in:
    - Daemon: `src/proto/rpc.rs`
    - Clients: `client-rs/src/protocol.rs`, `airbus_client/protocol.py`,
-     `client-embedded` RPC/listener sources, `resources/ui/protocol.js`
+     `resources/ui/protocol.js`
    - Application, transport, and runtime must not touch wire fields directly.
 4. **Validation**: the daemon enforces payload types (serde decode). Language clients
    encode/decode generated types and check envelopes only — they do not ship schema
@@ -45,13 +48,7 @@ Enforced by `make lint-protocol` (and documented for contributors in CONTRIBUTIN
 ### Codegen
 
 ```bash
-make generate      # update payloads after schema/ changes
-make lint-protocol # freshness check
+make generate
+# payloads: typify + datamodel-codegen
+# client methods: scripts/generate_client_methods.py ← openrpc.json
 ```
-
-## Related
-
-- Method catalog: [`schema/openrpc.json`](../schema/openrpc.json) ·
-  [`schema/payloads/`](../schema/payloads/)
-- Delivery semantics: [Queues & Dispatch](queues-and-dispatch.md)
-- Layer boundaries: [Architecture](architecture.md)

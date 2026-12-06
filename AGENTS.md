@@ -17,7 +17,7 @@ This is not the adopter brief.
 | **`AGENTS.md`** (here) | Agents spawned **on this repo** | Contributor orientation + traps |
 | **`CONTRIBUTING.md`** | Anyone changing the tree | Setup, codegen, publish, env |
 | **`docs/agents/`** | Agents helping an **adopter** | Positioning, consume API, hard limits — *not* how to patch `src/` |
-| **`docs/clients/`** | Integrators | How to call the daemon from Python / Rust / ESP32 |
+| **`docs/clients/`** | Integrators | How to call the daemon from Python / Rust |
 | **`docs/architecture.md`**, **`protocol.md`**, **`queues-and-dispatch.md`**, **`overview.md`** | Shared technical truth | Daemon layers, wire format, queue semantics |
 | **`README.md`** | First contact | Product pitch + Docker quickstart |
 
@@ -27,9 +27,9 @@ This is not the adopter brief.
 
 ## What this project is (contributor view)
 
-- One Rust daemon (`src/`): JSON-RPC 2.0 over TCP (`:9097`), optional HTTP UI (`:9098`).
+- One Rust daemon (`src/`): JSON-RPC 2.0 over HTTP (`POST /rpc` + `GET /rpc/ws` on `:9098`).
 - Contracts live in **`schema/`** (OpenRPC + JSON Schema). Typed payloads are **generated**, not authored by hand.
-- Language clients are separate trees: `client-py/`, `client-rs/`, `client-embedded/`.
+- Language clients are separate trees: `client-py/`, `client-rs/`.
 - State is **in-memory**; do not design or document durability/clustering that the code does not provide.
 
 ---
@@ -37,7 +37,7 @@ This is not the adopter brief.
 ## Working rules
 
 1. **Schema first** — extend `schema/openrpc.json` and `schema/payloads/`, then `make generate`. Commit generated outputs.
-2. **Never hand-edit** generated payloads (`src/proto/payloads.rs`, `client-rs/src/payloads.rs`, `client-py/.../payloads.py`, `client-embedded/.../payloads.h`).
+2. **Never hand-edit** generated payloads (`src/proto/payloads.rs`, `client-rs/src/payloads.rs`, `client-py/.../payloads.py`) or client method stubs (`client-rs/src/methods.rs`, `client-py/.../methods.py`).
 3. **Do not invent RPC methods** in clients or docs without schema + codegen.
 4. **Respect layers** in `src/`: `app` must not touch wire envelopes; stay inside existing `app` / `io` / `proto` / `runtime` boundaries (`make check-protocol` / `make test`).
 5. **Verify** with `make test` (and `make generate` when contracts change). Local loop: `make setup && make build && make run`.
@@ -54,7 +54,7 @@ Details and publish paths: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 | Treating client READMEs as daemon internals | Client docs describe **calling** the service; daemon design is `docs/architecture.md` + `src/`. |
 | Editing `payloads.*` to “fix a type” | Fix the **schema**, regenerate. |
 | Assuming Kafka / Rabbit / Redis semantics | Airbus is a small in-memory bus; queue modes are `broadcast` / `fifo` (+ strategies) / `full-duplex` — see `docs/queues-and-dispatch.md`. |
-| Mixing HTTP `/rpc` with the primary TCP path | Primary client path is TCP JSON-RPC on `:9097`; HTTP is UI + alternate RPC. |
+| Assuming a separate TCP RPC port | There is only HTTP `:9098` (`/rpc` + `/rpc/ws`). |
 | Confusing `docs/overview.md` product framing with implementation TODOs | Overview is positioning; implementation truth is schema + `src/` + architecture/protocol docs. |
 | Pointing end users at CONTRIBUTING or AGENTS.md | Adopters get README → `docs/clients/` or `docs/agents/`. |
 

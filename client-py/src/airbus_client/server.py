@@ -7,24 +7,43 @@ import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from airbus_client.binary import airbus_bin
-from airbus_client.rpc import RpcClient
+from airbus_client.client import Client
 
-_LISTEN_RE = re.compile(r"listening on ([\d.]+):(\d+)")
+_HTTP_RE = re.compile(r"http listening on ([\d.]+):(\d+)")
+
+
+def _resources_dir() -> Path:
+    env = os.environ.get("AIRBUS_RESOURCES")
+    if env:
+        return Path(env)
+    return Path(__file__).resolve().parents[3] / "resources" / "ui"
 
 
 @contextmanager
-def start_server(bind: str = "127.0.0.1:0", timeout: float = 2.0) -> Iterator[RpcClient]:
+def start_server(
+    http_bind: str = "127.0.0.1:0",
+    timeout: float = 2.0,
+) -> Iterator[Client]:
+    """Start Airbus with HTTP/WS; yield a public ``Client``."""
+    resources = _resources_dir()
     proc = subprocess.Popen(
-        [str(airbus_bin()), "--listen", bind],
+        [
+            str(airbus_bin()),
+            "--http",
+            http_bind,
+            "--resources",
+            str(resources),
+        ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=False,
     )
     try:
-        host, port = _wait_for_listen(proc, timeout)
-        yield RpcClient(host, port, timeout=timeout)
+        http_host, http_port = _wait_for_http(proc, timeout)
+        yield Client(url=f"http://{http_host}:{http_port}", timeout=timeout)
     finally:
         proc.terminate()
         try:
@@ -33,7 +52,7 @@ def start_server(bind: str = "127.0.0.1:0", timeout: float = 2.0) -> Iterator[Rp
             proc.kill()
 
 
-def _wait_for_listen(proc: subprocess.Popen[bytes], timeout: float) -> tuple[str, int]:
+def _wait_for_http(proc: subprocess.Popen[bytes], timeout: float) -> tuple[str, int]:
     assert proc.stderr is not None
     fd = proc.stderr.fileno()
     buf = ""
@@ -51,7 +70,7 @@ def _wait_for_listen(proc: subprocess.Popen[bytes], timeout: float) -> tuple[str
             break
         buf += chunk.decode()
         for line in buf.splitlines():
-            match = _LISTEN_RE.search(line)
+            match = _HTTP_RE.search(line)
             if match:
                 return match.group(1), int(match.group(2))
-    raise TimeoutError(f"timed out waiting for airbus listen line: {buf!r}")
+    raise TimeoutError(f"timed out waiting for airbus http listen line: {buf!r}")

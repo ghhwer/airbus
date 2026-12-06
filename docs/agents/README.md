@@ -17,7 +17,6 @@ Prefer consumer facts: what it does, what it is not, how to run the published im
 - `[Clients](../clients/)`
   - `[Rust](../clients/rust.md)`
   - `[Python](../clients/python.md)`
-  - `[Embedded](../clients/embedded.md)`
 - `[Architecture](../queues-and-dispatch.md)`
 - `[Queues](../queues-and-dispatch.md)`
 - `[Protocol](../protocol.md)`

@@ -3,11 +3,13 @@ use super::Progress;
 use super::super::policy::Event;
 use crate::runtime::queue::delivery::deliver_event;
 use crate::runtime::queue::{ListenerRegistration, SharedQueue};
+use crate::runtime::sessions::SessionRegistry;
 use std::time::Instant;
 
 pub(super) fn deliver(
     name: &str,
     queue: &SharedQueue,
+    sessions: &SessionRegistry,
     event: &Event,
     listeners: &[ListenerRegistration],
 ) -> Progress {
@@ -15,7 +17,7 @@ pub(super) fn deliver(
     let results: Vec<_> = listeners
         .iter()
         .map(|listener| {
-            let result = deliver_event(listener, name, event.id, &event.value);
+            let result = deliver_event(sessions, listener, name, event.id, &event.value);
             (listener.id, result.is_ok())
         })
         .collect();

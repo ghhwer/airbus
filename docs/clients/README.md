@@ -1,33 +1,40 @@
 # Airbus clients
 
-Language SDKs for the Airbus JSON-RPC event bus (TCP `:9097` by default). The daemon is
-distributed separately — install a client, point it at a running Airbus, then publish and
-listen.
+Language SDKs for the Airbus JSON-RPC event bus over HTTP `POST /rpc` + WebSocket
+`GET /rpc/ws` on `:9098`. The daemon is distributed separately — install a client, point it at
+a running Airbus, then publish and listen.
 
 
-| Client             | Package                     | Docs                       |
-| ------------------ | --------------------------- | -------------------------- |
-| Python             | `airbus-client` (PyPI)      | [python.md](python.md)     |
-| Rust (async Tokio) | `airbus-client` (crates.io) | [rust.md](rust.md)         |
-| Arduino / ESP32    | GitHub Release zip          | [embedded.md](embedded.md) |
+| Client             | Package                     | Docs                   |
+| ------------------ | --------------------------- | ---------------------- |
+| Python             | `airbus-client` (PyPI)      | [python.md](python.md) |
+| Rust (async Tokio) | `airbus-client` (crates.io) | [rust.md](rust.md)     |
 
 
 ## Shared concepts
 
-- **Endpoint**: `AIRBUS_URL` (`host:port`), or `AIRBUS_HOST` / `AIRBUS_PORT` (default
-`127.0.0.1:9097`).
-- **Queue handle**: thin `Queue` / typed RPC wrappers for create, post, attach, readiness.
-- **Raw RPC**: typed `*Params` / `*Result` (or ArduinoJson structs) for every OpenRPC method.
-- **Push delivery**: clients open a listen port; the daemon dials back with `on_event`.
+- **Endpoint**: configure once via `AIRBUS_URL=http(s)://host[:port]` (default
+  `http://127.0.0.1:9098`) or in-process `configure` / `Client.from_url`.
+- **Public API**: `Client` + `Queue` — one entrypoint for RPC and push.
+- **Push delivery**: `Queue.attach` opens `/rpc/ws` and registers the listener; the SDK
+  holds `session_id` (apps never set it). Daemon pushes `on_event` on that session.
+- **Payloads**: generated `*Params` / `*Result` for typed admin helpers on `Client`.
 
 Queue modes and dispatch rules: [Queues & Dispatch](../queues-and-dispatch.md).
-Framing / codegen: [Protocol](../protocol.md). Methods & payloads: `[schema/openrpc.json](../../schema/openrpc.json)`.
+Framing / codegen: [Protocol](../protocol.md). Methods & payloads: [`schema/openrpc.json`](../../schema/openrpc.json).
 
 ## Run the daemon first
 
 ```bash
-docker run --rm -p 9097:9097 -p 9098:9098 ghcr.io/ghhwer/airbus:latest
-# RPC :9097 — UI http://127.0.0.1:9098/
+docker run --rm -p 9098:9098 ghcr.io/ghhwer/airbus:latest
+# AIRBUS_URL=http://127.0.0.1:9098 — UI + /rpc + /rpc/ws
 ```
+
+Kubernetes / Ingress: expose the HTTP port only; terminate TLS at the edge (NGINX /
+Ingress / similar) so external clients use `https` / `wss`, then forward plaintext to the
+daemon. Enable WebSocket upgrade on the Ingress (standard for most controllers).
+
+- **Python** SDK: `https` RPC and `wss` push work via stdlib TLS when pointed at that edge.
+- **Rust** SDK: same `https`/`wss` path via native TLS (`native-tls` / OS trust store).
 
 From this repo (contributors): see [CONTRIBUTING.md](../../CONTRIBUTING.md).

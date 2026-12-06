@@ -248,14 +248,63 @@ pub struct AttachListenerParams {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub exhaustion_timeout_ms: ::std::option::Option<u64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub host: ::std::option::Option<::std::string::String>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub max_retries: ::std::option::Option<u64>,
-    pub port: ::std::num::NonZeroU64,
     pub queue: QueueName,
-    #[doc = "Listener side for full-duplex queues; required when mode is full-duplex, rejected otherwise"]
+    #[doc = "WebSocket session id from GET /rpc/ws hello; daemon pushes on_event on that session"]
+    pub session_id: AttachListenerParamsSessionId,
+    #[doc = "Listener side (`a` or `b`) for full-duplex queues; required when mode is full-duplex, rejected otherwise. Meaning of each side is application-defined."]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub side: ::std::option::Option<DuplexSide>,
+}
+#[doc = "WebSocket session id from GET /rpc/ws hello; daemon pushes on_event on that session"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct AttachListenerParamsSessionId(::std::string::String);
+impl ::std::ops::Deref for AttachListenerParamsSessionId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<AttachListenerParamsSessionId> for ::std::string::String {
+    fn from(value: AttachListenerParamsSessionId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for AttachListenerParamsSessionId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for AttachListenerParamsSessionId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for AttachListenerParamsSessionId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for AttachListenerParamsSessionId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
 }
 #[doc = "`AttachListenerResult`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -512,7 +561,7 @@ impl ::std::convert::TryFrom<::std::string::String> for DispatchStrategy {
         value.parse()
     }
 }
-#[doc = "`DuplexSide`"]
+#[doc = "Neutral full-duplex seat labels. The application decides what each side means."]
 #[derive(
     :: serde :: Deserialize,
     :: serde :: Serialize,
@@ -526,16 +575,16 @@ impl ::std::convert::TryFrom<::std::string::String> for DispatchStrategy {
     PartialOrd,
 )]
 pub enum DuplexSide {
-    #[serde(rename = "host")]
-    Host,
-    #[serde(rename = "device")]
-    Device,
+    #[serde(rename = "a")]
+    A,
+    #[serde(rename = "b")]
+    B,
 }
 impl ::std::fmt::Display for DuplexSide {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
-            Self::Host => f.write_str("host"),
-            Self::Device => f.write_str("device"),
+            Self::A => f.write_str("a"),
+            Self::B => f.write_str("b"),
         }
     }
 }
@@ -543,8 +592,8 @@ impl ::std::str::FromStr for DuplexSide {
     type Err = self::error::ConversionError;
     fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
-            "host" => Ok(Self::Host),
-            "device" => Ok(Self::Device),
+            "a" => Ok(Self::A),
+            "b" => Ok(Self::B),
             _ => Err("invalid value".into()),
         }
     }
@@ -606,11 +655,10 @@ pub struct ListListenersResult {
 pub struct ListListenersResultListenersItem {
     pub active: bool,
     pub failure_count: u64,
-    pub host: ::std::string::String,
     pub id: ListListenersResultListenersItemId,
     pub mode: QueueMode,
-    pub port: ::std::num::NonZeroU64,
     pub queue: QueueName,
+    pub session_id: ListListenersResultListenersItemSessionId,
     #[doc = "Present for full-duplex listeners"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub side: ::std::option::Option<DuplexSide>,
@@ -654,6 +702,56 @@ impl ::std::convert::TryFrom<::std::string::String> for ListListenersResultListe
     }
 }
 impl<'de> ::serde::Deserialize<'de> for ListListenersResultListenersItemId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ListListenersResultListenersItemSessionId`"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ListListenersResultListenersItemSessionId(::std::string::String);
+impl ::std::ops::Deref for ListListenersResultListenersItemSessionId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ListListenersResultListenersItemSessionId> for ::std::string::String {
+    fn from(value: ListListenersResultListenersItemSessionId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ListListenersResultListenersItemSessionId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ListListenersResultListenersItemSessionId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ListListenersResultListenersItemSessionId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ListListenersResultListenersItemSessionId {
     fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
     where
         D: ::serde::Deserializer<'de>,
@@ -901,7 +999,7 @@ impl ::std::str::FromStr for PingResult {
 pub struct PostEventParams {
     pub event: EventObject,
     pub queue: QueueName,
-    #[doc = "Publisher side for full-duplex queues; required when mode is full-duplex, rejected otherwise"]
+    #[doc = "Publisher side (`a` or `b`) for full-duplex queues; required when mode is full-duplex, rejected otherwise. Meaning of each side is application-defined."]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub side: ::std::option::Option<DuplexSide>,
 }
@@ -1088,7 +1186,7 @@ pub struct QueueReadyParams {
 #[serde(deny_unknown_fields)]
 pub struct QueueReadyResult {
     pub queue: QueueName,
-    #[doc = "Mode-aware readiness: exists for fifo/broadcast; both duplex sides attached for full-duplex"]
+    #[doc = "Mode-aware readiness: exists for fifo/broadcast; both `a` and `b` listeners attached for full-duplex"]
     pub ready: bool,
 }
 #[doc = " Generation of default values for serde."]

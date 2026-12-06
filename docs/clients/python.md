@@ -1,43 +1,47 @@
 # Python client (`airbus-client`)
 
-Install from PyPI and talk to a running Airbus daemon over TCP.
+Install from PyPI and talk to a running Airbus daemon over HTTP + WebSocket.
 
 ```bash
 pip install airbus-client
+export AIRBUS_URL=http://127.0.0.1:9098
 ```
 
-Endpoint defaults: `AIRBUS_URL`, or `AIRBUS_HOST` / `AIRBUS_PORT`, else `127.0.0.1:9097`.
+Configure **once**: `AIRBUS_URL=http(s)://…` or `configure(url=…)`. The SDK derives
+both `POST /rpc` and `GET /rpc/ws` from that URI — including WebSocket session setup.
+You never pass a `session_id`.
 
-Push listeners register a callback host the daemon dials for `on_event`. The SDK
-auto-discovers that address; against a **remote** bus, override with
-`AIRBUS_LISTEN_HOST` or `listen_host=` if the detected IP is not reachable from the
-daemon.
+`https://` / `wss://` work via stdlib TLS when pointed at a TLS-terminating edge
+(Ingress / NGINX). The daemon itself remains plain HTTP/WS.
 
 ## Quick start
 
 ```python
-from airbus_client import RpcClient
+from airbus_client import Client, configure
 
-client = RpcClient()  # env defaults
+configure(url="http://10.0.0.5:9098")  # optional if AIRBUS_URL is set
+client = Client()
 assert client.ping() == "pong"
 
-# Or pin an endpoint:
-client = RpcClient("127.0.0.1", 9097)
-client = RpcClient.from_url("10.0.0.5:9097")
+# Or pin without configure:
+client = Client.from_url("http://10.0.0.5:9098")
 ```
 
-## Attach and queues: `Queue`
+## Queues: `Queue`
 
 `Queue(...)` **requires `mode`** and **ensures** the queue on construct (network I/O):
 creates it if missing, or raises if it already exists with a different mode/strategy.
 Reuse a connection with `client=`.
 
 ```python
-from airbus_client import DispatchStrategy, Queue, QueueMode
+from airbus_client import Client, DispatchStrategy, Queue, QueueMode
+
+client = Client()  # or omit and rely on AIRBUS_URL / configure()
 
 q = Queue(
     "pipeline_jobs",
     mode=QueueMode.fifo,
+    client=client,
     dispatch_strategy=DispatchStrategy.round_robin,  # fifo only; omit → round_robin
 )
 
@@ -45,49 +49,44 @@ def on_event(event: dict) -> None:
     # event shape: {"id": "...", "queue": "...", "event": {...}}
     print(event["event"])
 
-listener = q.attach(on_event)
+listener = q.attach(on_event)  # SDK opens /rpc/ws and attaches
 assert q.post({"type": "job", "n": 1})
 assert q.is_ready()
 
-q.close()  # detach + stop local listener
+q.close()  # detach + close WebSocket
 # or: with Queue("pipeline_jobs", mode=QueueMode.fifo) as q: ...
 ```
 
-```python
-q = Queue("pipeline_jobs", mode=QueueMode.fifo, listen_host="10.0.0.42")  # pin callback host
-```
+### Full-duplex (`a` ↔ `b`)
 
-### Full-duplex (host ↔ device)
+Sides are neutral labels — your application decides what each means.
 
 ```python
 from airbus_client import DuplexSide, Queue, QueueMode
 
-host = Queue("link", mode=QueueMode.full_duplex, side=DuplexSide.host)
-device = Queue("link", mode=QueueMode.full_duplex, side=DuplexSide.device)
+side_a = Queue("link", mode=QueueMode.full_duplex, side=DuplexSide.a)
+side_b = Queue("link", mode=QueueMode.full_duplex, side=DuplexSide.b)
 
-host.attach(lambda e: print("host got", e["event"]))
-device.attach(lambda e: print("device got", e["event"]))
+side_a.attach(lambda e: print("a got", e["event"]))
+side_b.attach(lambda e: print("b got", e["event"]))
 
-host.post({"from": "host"})    # → device
-device.post({"from": "device"})  # → host
+side_a.post({"from": "a"})  # → b
+side_b.post({"from": "b"})  # → a
 ```
 
 `try_attach` / `post` return `None` / `False` when the queue was deleted under you.
 See [Queues & Dispatch](../queues-and-dispatch.md) for mode rules.
 
-## Raw RPC: `RpcClient`
+## Admin helpers on `Client`
 
-Typed methods mirror the OpenRPC catalog. Params/results live in `airbus_client.payloads`.
+Typed methods for peek/list/create without a `Queue` handle. Params/results live in
+`airbus_client.payloads`.
 
 ```python
-from airbus_client import RpcClient, QueueMode
-from airbus_client.payloads import (
-    CreateQueueParams,
-    PeekEventsParams,
-    PostEventParams,
-)
+from airbus_client import Client, QueueMode
+from airbus_client.payloads import CreateQueueParams, PeekEventsParams, PostEventParams
 
-client = RpcClient()
+client = Client()
 client.create_queue(CreateQueueParams(queue="jobs", mode=QueueMode.broadcast))
 posted = client.post_event(PostEventParams(queue="jobs", event={"hello": True}))
 print(posted.id)  # UUIDv7
@@ -99,17 +98,10 @@ for item in peeked.events:
 print(client.list_queues().queues)
 ```
 
-Other methods: `delete_queue`, `attach_listener`, `detach_listener`, `list_listeners`,
-`queue_ready`, plus `ping` / `add` for smoke tests. Escape hatch: `call` / `notify`.
-
-Push delivery still goes through `Queue.attach` (reuse the client with
-`Queue("jobs", mode=..., client=client)`). Raw `attach_listener` only registers a
-host/port the daemon should dial — it does not bind a local listener for you.
+Other methods: `delete_queue`, `list_listeners`, `queue_ready`, plus `ping` / `add`.
+Push delivery is **only** via `Queue.attach` — the SDK holds the WebSocket session.
 
 ### Batches
-
-Calls inside `with client.batch()` are deferred into one JSON-RPC batch document. Typed
-methods return a `Pending` until the block exits successfully:
 
 ```python
 with client.batch():
@@ -134,8 +126,8 @@ missing queues typically use code `-32602`.
 ```python
 from airbus_client import start_server
 
-with start_server() as rpc:
-    assert rpc.ping() == "pong"
+with start_server() as client:
+    assert client.ping() == "pong"
 ```
 
 Requires an `airbus` binary on `AIRBUS_BIN` (default `out/airbus` after `make build`).
@@ -144,8 +136,9 @@ Requires an `airbus` binary on `AIRBUS_BIN` (default `out/airbus` after `make bu
 
 | Import | Role |
 | ------ | ---- |
-| `airbus_client` | Public: `Queue`, `RpcClient`, modes, `start_server` (`EventListener` from `attach`) |
+| `airbus_client` | Public: `Client`, `Queue`, `configure`, modes, `start_server` |
 | `airbus_client.payloads` | Generated `*Params` / `*Result` |
-| `protocol` / `binary` / `endpoint` | Internals |
+| `airbus_client.methods` | Generated OpenRPC stubs (mixed into internal `RpcClient`) |
+| `rpc` / `protocol` / `endpoint` / `ws` | SDK internals (not app API) |
 
 Package README: [`client-py/README.md`](../../client-py/README.md).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Rust (daemon + client) + Python + embedded C++ payload types from schema."""
+"""Generate Rust (daemon + client) + Python payload types from schema."""
 
 from __future__ import annotations
 
@@ -19,9 +19,6 @@ COMMON_NAME = "common.schema.json"
 RS_OUT = ROOT / "src" / "proto" / "payloads.rs"
 CLIENT_RS_OUT = ROOT / "client-rs" / "src" / "payloads.rs"
 PY_OUT = ROOT / "client-py" / "src" / "airbus_client" / "payloads.py"
-EMBEDDED_PAYLOADS_OUT = (
-    ROOT / "client-embedded" / "include" / "airbus" / "payloads.h"
-)
 BUNDLE_DIR = PAYLOADS
 CARGO_TYPIFY_VERSION = "0.8.0"
 PYTHON_GENERATOR_VERSION = "0.81.0"
@@ -346,7 +343,7 @@ def generate_python(bundle: Path) -> None:
 
 
 def main() -> int:
-    global RS_OUT, CLIENT_RS_OUT, PY_OUT, BUNDLE_DIR, EMBEDDED_PAYLOADS_OUT
+    global RS_OUT, CLIENT_RS_OUT, PY_OUT, BUNDLE_DIR
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check", action="store_true", help="Regenerate in a temporary directory and compare"
@@ -377,7 +374,6 @@ def main() -> int:
             RS_OUT,
             CLIENT_RS_OUT,
             PY_OUT,
-            EMBEDDED_PAYLOADS_OUT,
         ]
         with tempfile.TemporaryDirectory(prefix="airbus-codegen-") as directory:
             BUNDLE_DIR = Path(directory)
@@ -385,14 +381,12 @@ def main() -> int:
             RS_OUT = BUNDLE_DIR / "daemon_payloads.rs"
             CLIENT_RS_OUT = BUNDLE_DIR / "client_payloads.rs"
             PY_OUT = BUNDLE_DIR / expected[2].name
-            EMBEDDED_PAYLOADS_OUT = BUNDLE_DIR / expected[3].name
             generate_all()
             stale = False
             generated = [
                 RS_OUT,
                 CLIENT_RS_OUT,
                 PY_OUT,
-                EMBEDDED_PAYLOADS_OUT,
             ]
             for checked_in, gen in zip(expected, generated, strict=True):
                 before = checked_in.read_text() if checked_in.exists() else ""
@@ -421,25 +415,6 @@ def generate_all() -> None:
 
     py_bundle = write_python_bundle()
     generate_python(py_bundle)
-    generate_embedded()
-
-
-def generate_embedded() -> None:
-    import importlib
-    import sys
-
-    scripts_dir = str(Path(__file__).resolve().parent)
-    if scripts_dir not in sys.path:
-        sys.path.insert(0, scripts_dir)
-    cpp_codegen = importlib.import_module("cpp_codegen")
-
-    cpp_codegen.ROOT = ROOT
-    cpp_codegen.PAYLOADS = PAYLOADS
-    cpp_codegen.COMMON_NAME = COMMON_NAME
-    cpp_codegen.PAYLOAD_FILES = PAYLOAD_FILES
-    cpp_codegen.EMBEDDED_PAYLOADS_OUT = EMBEDDED_PAYLOADS_OUT
-    cpp_codegen.load = load
-    cpp_codegen.generate_all_cpp()
 
 
 if __name__ == "__main__":

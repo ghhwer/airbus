@@ -3,12 +3,14 @@ use crate::proto::payloads::{
     AttachListenerResultListenerId, CreateQueueParams, CreateQueueResult, DeleteQueueParams,
     DeleteQueueResult, DetachListenerParams, DetachListenerResult, DetachListenerResultListenerId,
     DispatchStrategy, EventObject, ListListenersParams, ListListenersResult,
-    ListListenersResultListenersItem, ListListenersResultListenersItemId, ListQueuesResult,
+    ListListenersResultListenersItem, ListListenersResultListenersItemId,
+    ListListenersResultListenersItemSessionId, ListQueuesResult,
     PeekEventsParams, PeekEventsResult, PeekEventsResultEventsItem, PeekEventsResultEventsItemId,
     PingResult, PostEventParams, PostEventResult, PostEventResultId, QueueInfo, QueueMode,
     QueueName, QueueReadyParams, QueueReadyResult,
 };
 use crate::runtime::queue::QueueManager;
+use crate::runtime::sessions::SessionRegistry;
 use crate::runtime::UuidV7;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -47,9 +49,18 @@ pub struct AppService {
 
 impl AppService {
     pub fn new() -> Self {
+        let sessions = SessionRegistry::new();
         Self {
-            queue_manager: QueueManager::new(),
+            queue_manager: QueueManager::new(sessions),
         }
+    }
+
+    pub fn sessions(&self) -> SessionRegistry {
+        self.queue_manager.sessions().clone()
+    }
+
+    pub fn on_session_closed(&self, session_id: &str) {
+        self.queue_manager.detach_listeners_for_session(session_id);
     }
 
     pub fn ping(&self) -> PingResult {
@@ -167,9 +178,7 @@ impl AppService {
         params: AttachListenerParams,
     ) -> Result<AttachListenerResult, InvalidParams> {
         let listener_id = UuidV7::generate();
-        let host = params.host.unwrap_or_else(|| "127.0.0.1".to_string());
-        let port = u16::try_from(params.port.get())
-            .map_err(|_| InvalidParams::new("port must be between 1 and 65535"))?;
+        let session_id = params.session_id.as_str().to_string();
         let max_retries = params.max_retries.unwrap_or(3);
         let exhaustion_timeout =
             Duration::from_millis(params.exhaustion_timeout_ms.unwrap_or(10000));
@@ -178,8 +187,7 @@ impl AppService {
             .attach_listener(
                 params.queue.as_str(),
                 listener_id,
-                host,
-                port,
+                session_id,
                 max_retries,
                 exhaustion_timeout,
                 params.side,
@@ -239,16 +247,16 @@ impl AppService {
                     .map_err(|e| InvalidParams::new(e.to_string()))?;
                 let queue = QueueName::try_from(item.queue)
                     .map_err(|e| InvalidParams::new(e.to_string()))?;
-                let port = std::num::NonZeroU64::new(item.port as u64)
-                    .ok_or_else(|| InvalidParams::new("port is zero"))?;
+                let session_id =
+                    ListListenersResultListenersItemSessionId::try_from(item.session_id.as_str())
+                        .map_err(|e| InvalidParams::new(e.to_string()))?;
                 Ok(ListListenersResultListenersItem {
                     active: item.active,
                     failure_count: item.failure_count,
-                    host: item.host,
                     id,
                     mode: item.mode,
-                    port,
                     queue,
+                    session_id,
                     side: item.side,
                 })
             })
